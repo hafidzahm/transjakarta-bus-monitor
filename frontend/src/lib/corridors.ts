@@ -86,3 +86,32 @@ export function corridorRouteLines(detail: RouteDetail): LngLat[][] {
   }
   return lines;
 }
+
+// Fitur garis rute untuk layer "route-lines" (LiveMap, issue #2):
+// satu LineString per garis, masing-masing membawa properties.color
+// (dipakai paint "line-color": ["get", "color"]). colors[i] kosong ->
+// fallbackColor (dipakai koridor: satu warna untuk semua garis).
+// Garis < 2 titik dilewati.
+export interface RouteLineFeature {
+  type: "Feature";
+  geometry: { type: "LineString"; coordinates: LngLat[] };
+  properties: { color: string };
+}
+
+export function routeLineFeatures(
+  lines: LngLat[][],
+  colors: (string | undefined)[],
+  fallbackColor: string,
+): RouteLineFeature[] {
+  const features: RouteLineFeature[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const coords = lines[i];
+    if (coords.length < 2) continue;
+    features.push({
+      type: "Feature",
+      geometry: { type: "LineString", coordinates: coords },
+      properties: { color: colors[i] ?? fallbackColor },
+    });
+  }
+  return features;
+}

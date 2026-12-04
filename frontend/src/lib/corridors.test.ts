@@ -1,7 +1,7 @@
 // Tes domain koridor (v1.9.0): daftar 13 koridor, halte koridor
 // dari detail rute, titik tengah koridor.
 import { describe, expect, it } from "vitest";
-import { CORRIDORS, corridorCenter, corridorRouteLines, corridorStops, searchCorridors } from "./corridors";
+import { CORRIDORS, corridorCenter, corridorRouteLines, corridorStops, routeLineFeatures, searchCorridors } from "./corridors";
 import { parseRouteDetail, type RouteDetail } from "./routeDirections";
 
 function detail(over: Partial<RouteDetail> = {}): RouteDetail {
@@ -123,5 +123,38 @@ describe("corridorRouteLines (revisi 22:14 WIB — garis rute koridor)", () => {
       directions: [{ kind: "inbound", tripId: "6-R04", headsign: "Ragunan", stops: [{ code: "H00043P", name: "Kuningan", index: 0 }] }],
     });
     expect(corridorRouteLines(d)).toEqual([]);
+  });
+});
+
+describe("routeLineFeatures (issue #2 — garis multi-warna)", () => {
+  const A: [number, number][] = [
+    [106.82, -6.24],
+    [106.83, -6.23],
+  ];
+  const B: [number, number][] = [
+    [106.82, -6.24],
+    [106.81, -6.22],
+    [106.8, -6.21],
+  ];
+  it("warna per garis dipakai; entri kosong -> warna fallback", () => {
+    const f = routeLineFeatures([A, B], ["#1BAC47", undefined], "#FF0000");
+    expect(f).toHaveLength(2);
+    expect(f[0].properties.color).toBe("#1BAC47");
+    expect(f[1].properties.color).toBe("#FF0000");
+    expect(f[0].geometry.coordinates).toEqual(A);
+    expect(f[1].geometry.type).toBe("LineString");
+  });
+  it("tanpa colors -> semua garis warna fallback (kasus koridor)", () => {
+    const f = routeLineFeatures([A, B], [], "#1BAC47");
+    expect(f.map((x) => x.properties.color)).toEqual(["#1BAC47", "#1BAC47"]);
+  });
+  it("garis < 2 titik dilewati (indeks warna tidak bergeser untuk garis berikutnya)", () => {
+    const f = routeLineFeatures([[[106.82, -6.24]], A, B], ["#111111", "#222222", "#333333"], "#FF0000");
+    expect(f).toHaveLength(2);
+    expect(f[0].properties.color).toBe("#222222");
+    expect(f[1].properties.color).toBe("#333333");
+  });
+  it("tanpa garis -> tanpa fitur", () => {
+    expect(routeLineFeatures([], [], "#1BAC47")).toEqual([]);
   });
 });
