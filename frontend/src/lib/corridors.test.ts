@@ -1,7 +1,7 @@
 // Tes domain koridor (v1.9.0): daftar 13 koridor, halte koridor
 // dari detail rute, titik tengah koridor.
 import { describe, expect, it } from "vitest";
-import { CORRIDORS, corridorCenter, corridorRouteLines, corridorStops, routeLineFeatures, searchCorridors } from "./corridors";
+import { CORRIDORS, corridorCenter, corridorRouteLines, corridorStops, halteMapLines, halteMapStops, routeLineFeatures, searchCorridors } from "./corridors";
 import { parseRouteDetail, type RouteDetail } from "./routeDirections";
 
 function detail(over: Partial<RouteDetail> = {}): RouteDetail {
@@ -156,5 +156,64 @@ describe("routeLineFeatures (issue #2 — garis multi-warna)", () => {
   });
   it("tanpa garis -> tanpa fitur", () => {
     expect(routeLineFeatures([], [], "#1BAC47")).toEqual([]);
+  });
+});
+
+describe("halteMapStops / halteMapLines (issue #3 — peta Halte opsi B)", () => {
+  const mampang = {
+    code: "H00123P",
+    name: "Mampang Prapatan",
+    lat: -6.242748,
+    lon: 106.825685,
+    routes: ["6", "7B"],
+    type: "bus_stop" as const,
+  };
+  const seedList = [
+    { code: "H00123P", name: "Mampang Prapatan", lat: -6.242748, lon: 106.825685, routes: ["5N", "6", "6A", "6B", "6H", "6U", "6V", "7B"], type: "bus_stop" as const },
+    { code: "H00043P", name: "Kuningan", lat: -6.228794, lon: 106.833205, routes: ["4D", "6", "6A", "6C", "6H", "6K", "6M", "13E", "L13E"], type: "halte" as const },
+  ];
+  const d6 = detail({ id: "6", color: "1BAC47" });
+  const d7b = detail({
+    id: "7B",
+    color: "916131",
+    directions: [
+      {
+        kind: "inbound",
+        tripId: "7B-R01",
+        headsign: "Kampung Rambutan",
+        stops: [
+          { code: "H00123P", name: "Mampang Prapatan", lat: -6.242748, lon: 106.825685, index: 0 },
+          { code: "H00999P", name: "Kampung Rambutan", lat: -6.3, lon: 106.86, index: 1 },
+        ],
+      },
+    ],
+  });
+  it("union halte ter-dedupe, patokan pertama, routes diperkaya dari seed", () => {
+    const stops = halteMapStops(mampang, { "6": d6, "7B": d7b }, seedList);
+    // Mampang (patokan) + Kuningan + Galunggung (rute 6) + Kampung
+    // Rambutan (rute 7B). Mampang muncul di dua rute tapi sekali.
+    expect(stops.map((s) => s.code)).toEqual(["H00123P", "H00043P", "H00283P", "H00999P"]);
+    expect(stops[0].routes).toEqual(["5N", "6", "6A", "6B", "6H", "6U", "6V", "7B"]);
+    expect(stops[1].routes).toEqual(["4D", "6", "6A", "6C", "6H", "6K", "6M", "13E", "L13E"]);
+    // Galunggung tidak ada di seed -> routes detail saja.
+    expect(stops[2].routes).toEqual(["6"]);
+  });
+  it("rute tanpa detail dilewati (tidak ada garis/halte karangan)", () => {
+    const stops = halteMapStops(mampang, { "6": d6 }, seedList);
+    expect(stops.map((s) => s.code)).toEqual(["H00123P", "H00043P", "H00283P"]);
+    expect(halteMapLines(mampang, { "6": d6 }).lines).toHaveLength(2);
+  });
+  it("patokan tanpa rute -> hanya patokan", () => {
+    const s = halteMapStops({ ...mampang, routes: [] }, { "6": d6 }, seedList);
+    expect(s.map((x) => x.code)).toEqual(["H00123P"]);
+    expect(halteMapLines({ ...mampang, routes: [] }, { "6": d6 })).toEqual({ lines: [], colors: [] });
+  });
+  it("garis per arah + satu warna per rute; detail tanpa warna -> hijau fallback", () => {
+    const { lines, colors } = halteMapLines(mampang, { "6": d6, "7B": d7b });
+    // Rute 6: 2 arah (tanpa polyline -> garis lurus); 7B: 1 arah.
+    expect(lines).toHaveLength(3);
+    expect(colors).toEqual(["#1BAC47", "#1BAC47", "#916131"]);
+    const noColor = detail({ id: "6" });
+    expect(halteMapLines(mampang, { "6": noColor }).colors).toEqual(["#1BAC47", "#1BAC47"]);
   });
 });
