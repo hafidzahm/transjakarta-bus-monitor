@@ -1,8 +1,12 @@
 // Peta live bus & halte (OpenFreeMap + MapLibre GL JS).
-// - Basemap: tiles.openfreemap.org, style ikut tema (dark -> styles/dark,
-//   light -> styles/liberty). Ganti tema = map.setStyle(); source/layer
-//   halte ditambah ulang pada event style.load (MapLibre menghapus
-//   source/layer kustom saat setStyle — perilaku bawaan, bukan bug).
+// - Basemap: style mengikuti tema; bila fetch style gagal (mis. di
+//   data seluler host OpenFreeMap tidak terjangkau — laporan Abdul
+//   5 Des 2026), style berantai otomatis OpenFreeMap -> CARTO ->
+//   gaya lokal minimal (lihat lib/mapStyle.ts), supaya peta tetap
+//   terbuka dengan marker/garis rute. Ganti tema = map.setStyle();
+//   source/layer kustom ditambah ulang pada event style.load
+//   (MapLibre menghapus source/layer kustom saat setStyle — perilaku
+//   bawaan, bukan bug).
 // - Halte: GeoJSON circle layer (efisien untuk 182 halte), klik via
 //   queryRenderedFeatures.
 // - Bus: DOM Marker per bus (div warna rute + panah ▲ berputar mengikuti
@@ -26,6 +30,14 @@
 // tanpa tombol "Jadikan patokan"; kamera fit ke patokan + bus.
 // Peta ini TIDAK mengubah patokan (gerbang mapActive di App tetap
 // mati) dan TIDAK butuh topik baru.
+// v1.9.0 — scope "corridor" (slide Koridor): App mengirim buses=rows
+// (bus rute utama koridor) + stops=halte koridor dari detail rute;
+// tanpa follow/"Jadikan patokan"; kamera fit ke halte + bus koridor.
+// refStop di sini = patokan semu "Koridor N" (titik tengah koridor) —
+// dipakai center awal + label; baris ETA kartu bus disembunyikan
+// (ETA ke titik tengah koridor tidak bermakna). Revisi 22:14 WIB:
+// garis rute koridor (prop routeLines) DITAMBAH atas permintaan
+// Abdul — satu garis per arah, warna rute koridor.
 import { useEffect, useRef, useState } from "react";
 import { Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl } from "maplibre-gl";
 // Worker MapLibre sebagai string (?raw) -> Blob URL, BUKAN file terpisah
@@ -38,9 +50,10 @@ import workerCode from "maplibre-gl/dist/maplibre-gl-worker.mjs?raw";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { SeedStop } from "../data/seeds";
 import { ageLabel, etaCell, type BusRecord, type StopRef } from "../lib/bus";
-import { MAP_STYLE_URL, type AppTheme } from "../lib/mapStyle";
+import { candidateStyleValue, isStyleFetchError, styleAttribution, styleCandidates, type AppTheme } from "../lib/mapStyle";
 import { countStopsWithoutCoords, nearestBusesForStop, stopsToGeoJSON } from "../lib/mapData";
 import { circlePolygon, type MapBounds, type MapViewportReport } from "../lib/mapViewport";
+import type { LngLat } from "../lib/polyline";
 import { useMyLocation, type MyLocation } from "../lib/useMyLocation";
 import { routeBadge } from "./busCells";
 
@@ -58,7 +71,10 @@ export interface LiveMapProps {
   // v1.8.0 — "all" (peta semua-bus Mode developer, default) atau
   // "refStop" (peta halte patokan mode normal: buses=rows, stops=
   // [patokan], tanpa follow/"Jadikan patokan", fit patokan+bus).
-  scope?: "all" | "refStop";
+  // v1.9.0 — "corridor" (slide Koridor: buses=bus rute utama,
+  // stops=halte koridor, tanpa follow/"Jadikan patokan", fit
+  // halte+bus koridor; refStop = patokan semu "Koridor N").
+  scope?: "all" | "refStop" | "corridor";
   // Patokan EFEKTIF mode peta (lokasi saya / pusat peta) — dipakai
   // center awal, ETA kartu bus, legenda, tombol "Pusatkan ke".
   refStop: StopRef;
@@ -71,12 +87,52 @@ export interface LiveMapProps {
   // 300 terdekat dari N"). Bila tidak diisi, dianggap = buses.length.
   totalInViewport?: number;
   mapCap?: number;
+  // Garis rute (hanya scope "corridor"): satu [lon, lat][] per arah,
+  // warna garis = warna rute koridor ("#1BAC47" bila tidak diisi).
+  routeLines?: LngLat[][];
+  routeLineColor?: string;
   onViewportChange: (v: MapViewportReport) => void;
   // Lokasi saya + apakah sedang diikuti (follow). App memakai follow
   // untuk patokan efektif: lokasi hanya jadi patokan bila diikuti.
   onMyLocationChange: (loc: MyLocation | null, following: boolean) => void;
   onSelectBus: (b: BusRecord) => void;
   onMakeRef: (s: SeedStop) => void;
+}
+
+// Garis rute koridor (v1.9.0 revisi 22:14 WIB): satu source GeoJSON
+// (FeatureCollection, satu LineString per arah) + satu layer garis.
+// Hanya scope "corridor" + lines berisi >= 2 titik. Pola
+// hapus-dulu-tambah-lagi sama seperti BusDetailMap (ganti koridor /
+// ganti tema / setStyle menghapus layer kustom). Dipanggil dari
+// effect garis dan dari handler style.load (lewat ref, supaya tidak
+// memakai props basi dari closure init).
+function applyRouteLines(map: MapLibreMap, scope: "all" | "refStop" | "corridor", lines: LngLat[][] | undefined, color: string) {
+  try {
+    if (map.getLayer("route-lines")) map.removeLayer("route-lines");
+  } catch {
+    /* abaikan */
+  }
+  try {
+    if (map.getSource("route-lines-src")) map.removeSource("route-lines-src");
+  } catch {
+    /* abaikan */
+  }
+  if (scope !== "corridor" || !lines) return;
+  const usable = lines.filter((l) => l.length >= 2);
+  if (!usable.length) return;
+  map.addSource("route-lines-src", {
+    type: "geojson",
+    data: {
+      type: "FeatureCollection",
+      features: usable.map((coords) => ({ type: "Feature", geometry: { type: "LineString", coordinates: coords }, properties: {} })),
+    },
+  });
+  map.addLayer({
+    id: "route-lines",
+    type: "line",
+    source: "route-lines-src",
+    paint: { "line-color": color, "line-width": 4, "line-opacity": 0.9 },
+  });
 }
 
 function etaText(b: BusRecord, ref: StopRef, now: number): { text: string; cls: string } {
@@ -99,6 +155,8 @@ export function LiveMap({
   theme,
   totalInViewport,
   mapCap = 300,
+  routeLines,
+  routeLineColor = "#1BAC47",
   onViewportChange,
   onMyLocationChange,
   onSelectBus,
@@ -109,8 +167,79 @@ export function LiveMap({
   const markersRef = useRef(new Map<string, Marker>());
   const myLocMarkerRef = useRef<Marker | null>(null);
   const viewportTimerRef = useRef<number | null>(null);
+  // Garis rute koridor: ref terbaru untuk handler style.load (closure
+  // init hanya melihat props saat mount — sama seperti pola mapActiveRef
+  // di App). Tanpa ini, ganti tema menghapus garis dan tidak kembali.
+  const routeLinesRef = useRef(routeLines);
+  routeLinesRef.current = routeLines;
+  const routeLineColorRef = useRef(routeLineColor);
+  routeLineColorRef.current = routeLineColor;
+  const scopeRef = useRef(scope);
+  scopeRef.current = scope;
   const [mapReady, setMapReady] = useState(false);
   const [mapError, setMapError] = useState("");
+  // Rantai fallback style (v1.9.0 revisi 5 Des 2026): indeks kandidat
+  // aktif di styleCandidates(theme). Ref dipakai handler peta (error
+  // MapLibre / timer) karena state di closure effect bisa basi.
+  const [styleIdx, setStyleIdx] = useState(0);
+  const styleIdxRef = useRef(0);
+  const styleLoadTimerRef = useRef<number | null>(null);
+  const styleLoadedRef = useRef(false);
+  const themeRef = useRef(theme);
+  const styleProvider = styleCandidates(theme)[styleIdx]?.provider ?? "OpenFreeMap";
+
+  // Penjaga hang: bila style tidak kunjung dimuat dalam 15 detik
+  // (fetch menggantung tanpa error — umum di jaringan seluler lemah),
+  // pindah ke kandidat berikutnya.
+  const clearLoadTimer = () => {
+    if (styleLoadTimerRef.current !== null) {
+      window.clearTimeout(styleLoadTimerRef.current);
+      styleLoadTimerRef.current = null;
+    }
+  };
+  const advanceStyle = (map: MapLibreMap, lastMsg: string) => {
+    const cands = styleCandidates(themeRef.current);
+    const next = styleIdxRef.current + 1;
+    if (next >= cands.length) {
+      // Semua kandidat habis (gaya lokal pun gagal) — baru tampilkan banner.
+      setMapError(lastMsg);
+      return;
+    }
+    styleIdxRef.current = next;
+    setStyleIdx(next);
+    styleLoadedRef.current = false;
+    setMapError("");
+    map.setStyle(candidateStyleValue(cands[next]));
+    scheduleLoadTimer();
+  };
+  const scheduleLoadTimer = () => {
+    clearLoadTimer();
+    styleLoadTimerRef.current = window.setTimeout(() => {
+      if (!styleLoadedRef.current && mapRef.current)
+        advanceStyle(mapRef.current, "Peta tidak termuat: style tidak kunjung dimuat (timeout 15 dtk).");
+    }, 15000);
+  };
+  // Dipanggil saat style selesai dimuat ("load" maupun "style.load" —
+  // yang kedua menandai juga setStyle hasil fallback/ganti tema).
+  const markStyleLoaded = () => {
+    if (styleLoadedRef.current) return;
+    styleLoadedRef.current = true;
+    clearLoadTimer();
+    setMapError("");
+    setMapReady(true);
+    reportViewport();
+  };
+  // Tombol "Coba lagi" di banner error: kembali ke style utama.
+  const retryStyle = () => {
+    const map = mapRef.current;
+    if (!map) return;
+    styleIdxRef.current = 0;
+    setStyleIdx(0);
+    styleLoadedRef.current = false;
+    setMapError("");
+    map.setStyle(candidateStyleValue(styleCandidates(themeRef.current)[0]));
+    scheduleLoadTimer();
+  };
   const [selBusId, setSelBusId] = useState<string | null>(null);
   const [selStopCode, setSelStopCode] = useState<string | null>(null);
   // v1.6.0 — lokasi saya: watchPosition hidup selama peta tampil.
@@ -156,7 +285,7 @@ export function LiveMap({
     try {
       map = new MapLibreMap({
         container,
-        style: MAP_STYLE_URL[theme],
+        style: candidateStyleValue(styleCandidates(theme)[0]),
         center: [refStop.lon ?? 106.825685, refStop.lat ?? -6.242748],
         zoom: 13,
       });
@@ -165,6 +294,7 @@ export function LiveMap({
       return;
     }
     mapRef.current = map;
+    scheduleLoadTimer();
     map.addControl(new NavigationControl({ visualizePitch: false }), "top-right");
     const addStopLayers = () => {
       if (map.getSource("stops")) return;
@@ -200,8 +330,7 @@ export function LiveMap({
     };
     map.on("load", () => {
       addStopLayers();
-      setMapReady(true);
-      reportViewport();
+      markStyleLoaded();
     });
     // Viewport berubah -> laporkan ke App (fetch topik sesuai zoom).
     map.on("moveend", scheduleViewportReport);
@@ -211,10 +340,14 @@ export function LiveMap({
     map.on("dragstart", () => setFollow(false));
     // setStyle menghapus source/layer kustom -> tambah ulang.
     map.on("style.load", () => {
+      // "style.load" juga menandai setStyle hasil fallback/ganti tema
+      // selesai dimuat ("load" tidak selalu terulang setelah setStyle).
+      markStyleLoaded();
       addStopLayers();
       if (map.getSource("stops")) {
         (map.getSource("stops") as unknown as { setData: (d: unknown) => void }).setData(stopsToGeoJSON(stops));
       }
+      applyRouteLines(map, scopeRef.current, routeLinesRef.current, routeLineColorRef.current);
     });
     map.on("click", "stops", (e) => {
       const f = e.features && e.features[0];
@@ -232,9 +365,17 @@ export function LiveMap({
     });
     map.on("error", (e) => {
       const msg = (e as { error?: { message?: string } }).error?.message || "";
-      if (msg) setMapError(msg);
+      if (!msg) return;
+      // Hanya gagal ambil style yang memajukan rantai fallback;
+      // error tile/sprite/glyph diabaikan (MapLibre me-retry sendiri
+      // dan peta tetap jalan — dulu setiap error memunculkan banner).
+      const cur = styleCandidates(themeRef.current)[styleIdxRef.current];
+      if (cur?.kind === "url" && isStyleFetchError(msg, cur.url)) {
+        advanceStyle(map, msg);
+      }
     });
     return () => {
+      clearLoadTimer();
       if (viewportTimerRef.current) window.clearTimeout(viewportTimerRef.current);
       markersRef.current.forEach((m) => m.remove());
       markersRef.current.clear();
@@ -247,12 +388,17 @@ export function LiveMap({
   }, []);
 
   // Ganti tema -> ganti style peta (marker bus DOM tetap ada).
-  const themeRef = useRef(theme);
+  // Rantai fallback ikut di-reset ke style utama tema baru.
   useEffect(() => {
     if (themeRef.current === theme) return;
     themeRef.current = theme;
     const map = mapRef.current;
-    if (map) map.setStyle(MAP_STYLE_URL[theme]);
+    if (!map) return;
+    styleIdxRef.current = 0;
+    setStyleIdx(0);
+    styleLoadedRef.current = false;
+    map.setStyle(candidateStyleValue(styleCandidates(theme)[0]));
+    scheduleLoadTimer();
   }, [theme]);
 
   // Follow lokasi: peta mengikuti posisi saya selama follow aktif.
@@ -328,6 +474,14 @@ export function LiveMap({
     if (src) src.setData(stopsToGeoJSON(stops));
   }, [stops, mapReady]);
 
+  // Garis rute koridor: tambah ulang saat garis/warna/scope berubah
+  // (ganti koridor, ganti tema via style.load di atas).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    applyRouteLines(map, scope, routeLines, routeLineColor);
+  }, [routeLines, routeLineColor, scope, mapReady]);
+
   // Marker bus: buat / pindah / hapus mengikuti props buses (tiap tick).
   useEffect(() => {
     const map = mapRef.current;
@@ -387,11 +541,18 @@ export function LiveMap({
 
   // v1.8.0 — mode patokan: bingkai patokan + bus live (bukan sekadar
   // center patokan). Dipakai fit awal dan tombol "Pusatkan ke".
-  const fitRefStop = (animate: boolean) => {
+  // v1.9.0 — mode koridor: bingkai HALTE koridor + bus (bukan patokan).
+  const fitScope = (animate: boolean) => {
     const map = mapRef.current;
-    if (!map || refStop.lat === undefined || refStop.lon === undefined) return;
-    const pts: [number, number][] = [[refStop.lon, refStop.lat]];
+    if (!map) return;
+    const pts: [number, number][] = [];
+    if (scope === "corridor") {
+      for (const s of stops) if (s.lat !== undefined && s.lon !== undefined) pts.push([s.lon, s.lat]);
+    } else if (refStop.lat !== undefined && refStop.lon !== undefined) {
+      pts.push([refStop.lon, refStop.lat]);
+    }
     for (const b of buses) if (b.lat !== undefined && b.lon !== undefined) pts.push([b.lon, b.lat]);
+    if (pts.length === 0) return;
     if (pts.length === 1) {
       map.flyTo({ center: pts[0], zoom: 15, duration: animate ? 500 : 0 });
       return;
@@ -412,10 +573,12 @@ export function LiveMap({
   // masuk beberapa detik setelah ganti patokan). Sesudah itu tidak
   // pernah fit ulang — geser/zoom pengguna tidak diganggu (pola
   // "fit sekali" BusDetailMap).
+  // v1.9.0 — sama untuk mode koridor; kunci = refStop.code (kode
+  // patokan, atau id koridor untuk patokan semu "Koridor N").
   const fittedRefRef = useRef<string | null>(null);
   const fittedWithBusesRef = useRef(false);
   useEffect(() => {
-    if (scope !== "refStop" || !mapReady) return;
+    if (scope === "all" || !mapReady) return;
     const hasBuses = buses.some((b) => b.lat !== undefined && b.lon !== undefined);
     if (fittedRefRef.current === refStop.code) {
       if (!hasBuses || fittedWithBusesRef.current) return;
@@ -424,15 +587,15 @@ export function LiveMap({
       fittedRefRef.current = refStop.code;
       fittedWithBusesRef.current = hasBuses;
     }
-    fitRefStop(false);
+    fitScope(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope, mapReady, refStop, buses]);
 
   const centerOnRef = () => {
     const map = mapRef.current;
     if (!map || refStop.lat === undefined || refStop.lon === undefined) return;
-    if (scope === "refStop") {
-      fitRefStop(true);
+    if (scope !== "all") {
+      fitScope(true);
       return;
     }
     map.flyTo({ center: [refStop.lon, refStop.lat], zoom: Math.max(map.getZoom(), 13) });
@@ -466,19 +629,22 @@ export function LiveMap({
   const nearest = selStop ? nearestBusesForStop(selStop, buses, now, 3) : [];
 
   return (
-    <div className={scope === "refStop" ? "live-map-wrap ref-stop-map" : "live-map-wrap"}>
+    <div className={scope !== "all" ? "live-map-wrap embedded-map" : "live-map-wrap"}>
       <div ref={containerRef} className="live-map" role="application" aria-label="Peta live bus dan halte" />
       {mapError && (
         <p className="small live-map-error" role="alert">
-          Peta tidak termuat ({mapError}). Daftar bus di bawah tetap bisa dipakai — periksa koneksi internet, lalu
-          pindah tampilan dan kembali ke Peta.
+          Peta tidak termuat ({mapError}). Daftar bus di bawah tetap bisa dipakai — periksa koneksi internet, lalu{" "}
+          <button type="button" className="btn" onClick={retryStyle}>
+            Coba lagi
+          </button>
+          .
         </p>
       )}
       <div className="btn-row live-map-actions">
         <button type="button" className="btn" onClick={centerOnRef}>
           Pusatkan ke {refStop.name}
         </button>
-        {scope !== "refStop" && (
+        {scope === "all" && (
           <button
             type="button"
             className={follow ? "btn btn-primary" : "btn"}
@@ -504,8 +670,8 @@ export function LiveMap({
       <div className="small live-map-legend" aria-label="Legenda peta">
         <span><span className="live-map-legend-bus">▲</span> Bus live (panah = arah jalan)</span>
         <span><span className="live-map-legend-stop">○</span> Halte</span>
-        <span><span className="live-map-legend-ref">◎</span> Patokan: {refStop.name}</span>
-        {scope !== "refStop" && <span><span className="live-map-legend-me">●</span> Lokasi saya</span>}
+        <span><span className="live-map-legend-ref">◎</span> {scope === "corridor" ? refStop.name : `Patokan: ${refStop.name}`}</span>
+        {scope === "all" && <span><span className="live-map-legend-me">●</span> Lokasi saya</span>}
       </div>
 
       {selBus && (
@@ -520,7 +686,12 @@ export function LiveMap({
           <dl className="live-map-card-rows">
             <div><dt>Tujuan</dt><dd>{(selBus.tripHead || "-").trim() || "-"}</dd></div>
             <div><dt>Halte berikut</dt><dd>{selBus.nextStop?.name || "-"}</dd></div>
-            <div><dt>ETA ke {refStop.name}</dt><dd className={`eta-${etaText(selBus, refStop, now).cls}`}>{etaText(selBus, refStop, now).text}</dd></div>
+            {/* v1.9.0 — mode koridor: tanpa baris ETA (ETA ke titik
+                tengah koridor tidak bermakna; ETA ke halte ada di
+                kartu halte / daftar kedatangan). */}
+            {scope !== "corridor" && (
+              <div><dt>ETA ke {refStop.name}</dt><dd className={`eta-${etaText(selBus, refStop, now).cls}`}>{etaText(selBus, refStop, now).text}</dd></div>
+            )}
             <div><dt>Kecepatan</dt><dd>{selBus.speedKmh !== undefined ? `${selBus.speedKmh.toFixed(0)} km/jam` : "-"}</dd></div>
             <div><dt>Update terakhir</dt><dd>{ageLabel(selBus.tsMs, now)}</dd></div>
           </dl>
@@ -556,7 +727,7 @@ export function LiveMap({
               </dd>
             </div>
           </dl>
-          {scope !== "refStop" && (
+          {scope === "all" && (
             <button
               type="button"
               className="btn btn-primary"
@@ -569,7 +740,7 @@ export function LiveMap({
         </div>
       )}
       <span className="small live-map-attr">
-        Basemap © OpenStreetMap contributors, style OpenFreeMap (dark/light mengikuti tema aplikasi).
+        {styleAttribution(styleProvider)}
       </span>
     </div>
   );

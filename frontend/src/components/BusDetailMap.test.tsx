@@ -3,7 +3,7 @@
 // komponen menampilkan pesan error WebGL, bukan crash); init peta
 // diverifikasi lewat Playwright di Chromium.
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { BusDetailMap, chooseDirectionForBus, lineForDirection } from "./BusDetailMap";
 import { parseRouteDetail, type RouteDetail } from "../lib/routeDirections";
 import type { BusRecord } from "../lib/bus";
@@ -130,5 +130,15 @@ describe("BusDetailMap (komponen)", () => {
     mockedRoute.mockRejectedValue(new Error("gagal"));
     render(<BusDetailMap bus={bus({})} theme="dark" upcoming={[]} refCode="H00123P" now={1000} />);
     await waitFor(() => expect(screen.getByText(/Detail rute tidak tersedia/)).toBeInTheDocument());
+  });
+
+  it("jsdom (tanpa WebGL): banner error + tombol Coba lagi; klik tidak crash (v1.9.0 revisi 5 Des 2026)", async () => {
+    mockedRoute.mockResolvedValue({ route: { route_short_name: "7B" }, inbound: detail7B(true).directions[0], outbound: detail7B(true).directions[1] } as never);
+    render(<BusDetailMap bus={bus({})} theme="dark" upcoming={[]} refCode="H00123P" now={1000} />);
+    await waitFor(() => expect(screen.getByText(/Peta tidak termuat/)).toBeInTheDocument());
+    const btn = screen.getByRole("button", { name: "Coba lagi" });
+    expect(btn).toBeTruthy();
+    fireEvent.click(btn);
+    expect(screen.getByText(/Peta tidak termuat/)).toBeInTheDocument();
   });
 });

@@ -55,6 +55,8 @@ import { nearestStopToPoint } from "./lib/mapData";
 import { RouteDirectionsPanel } from "./components/RouteDirections";
 import { RefSearch } from "./components/RefSearch";
 import { RouteSearch } from "./components/RouteSearch";
+import { CorridorPicker } from "./components/CorridorPicker";
+import { corridorCenter, corridorLong, corridorRouteLines, corridorStops } from "./lib/corridors";
 import { SearchCarousel } from "./components/SearchCarousel";
 
 
@@ -202,6 +204,19 @@ export function App() {
   const [routeListSource, setRouteListSource] = useState<"api" | "seed" | "loading">("loading");
   const [selectedRouteDetail, setSelectedRouteDetail] = useState<RouteDetail | null>(null);
   const isRouteMode = cardIndex === 1;
+  // v1.9.0 — mode koridor: kartu pencarian ketiga (2 = Koridor).
+  // Koridor terpilih tersimpan di tjSelectedCorridor (pola yang sama
+  // dengan tjSelectedRoute); daftar = bus rute UTAMA koridor itu saja
+  // (keputusan Abdul 21:49 WIB: koridor utamanya aja, bukan varian).
+  const [selectedCorridorId, setSelectedCorridorId] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem("tjSelectedCorridor") || null;
+    } catch {
+      return null;
+    }
+  });
+  const [selectedCorridorDetail, setSelectedCorridorDetail] = useState<RouteDetail | null>(null);
+  const isCorridorMode = cardIndex === 2;
   const selectedRoute: RouteSearchItem | null = selectedRouteCode
     ? routeList.find((r) => r.id === selectedRouteCode) || null
     : null;
@@ -633,6 +648,7 @@ export function App() {
   // menangani unsubscribe topik lama + subscribe topik baru bila klien
   // sudah terhubung). Ref pertama dilewati: topik awal sudah diatur
   // efek auto-launch (mode halte).
+  // v1.9.0 — kartu ketiga Koridor: topik = rute UTAMA koridor saja.
   const cardInitRef = useRef(false);
   useEffect(() => {
     if (!cardInitRef.current) {
@@ -647,6 +663,17 @@ export function App() {
       } else {
         setRefTopics([], "route");
         elog("mode rute: belum ada rute terpilih, daftar kosong.");
+      }
+      setFilterDir("ALL");
+      setFilterGeo("ALL");
+    } else if (isCorridorMode) {
+      storeRef.current.clear();
+      if (selectedCorridorId) {
+        setRefTopics(buildRouteTopics([selectedCorridorId]), "corridor");
+        elog(`mode koridor: topik koridor ${selectedCorridorId}, store dikosongkan.`);
+      } else {
+        setRefTopics([], "corridor");
+        elog("mode koridor: belum ada koridor terpilih, daftar kosong.");
       }
       setFilterDir("ALL");
       setFilterGeo("ALL");
@@ -686,6 +713,71 @@ export function App() {
   const selectRoute = useCallback((r: RouteSearchItem) => {
     setSelectedRouteCode(r.id);
   }, []);
+
+  // v1.9.0 — koridor terpilih berubah (di mode koridor): ganti topik,
+  // kosongkan store, muat detail koridor untuk halte peta + klasifikasi
+  // arah, simpan pilihan. Pola yang sama dengan efek rute di atas.
+  useEffect(() => {
+    if (!isCorridorMode || !selectedCorridorId) return;
+    storeRef.current.clear();
+    setRefTopics(buildRouteTopics([selectedCorridorId]), "corridor");
+    setFilterDir("ALL");
+    try {
+      localStorage.setItem("tjSelectedCorridor", selectedCorridorId);
+    } catch {
+      /* abaikan */
+    }
+    (async () => {
+      try {
+        const data = await api.route(selectedCorridorId);
+        const d = parseRouteDetail(data);
+        setSelectedCorridorDetail(d);
+      } catch {
+        setSelectedCorridorDetail(null);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedCorridorId, isCorridorMode]);
+
+  const selectCorridor = useCallback((id: string) => {
+    setSelectedCorridorId(id);
+  }, []);
+
+  // Halte koridor (dari detail rute) + patokan semu peta koridor.
+  // routes halte diperkaya dari seed 403 (lebih lengkap dari [id]).
+  const corridorStopsList = useMemo(() => {
+    if (!selectedCorridorDetail) return [];
+    const seedByCode = new Map(stopList.map((s) => [s.code, s]));
+    return corridorStops(selectedCorridorDetail).map((s) => {
+      const seed = seedByCode.get(s.code);
+      return seed && seed.routes ? { ...s, routes: seed.routes, type: seed.type ?? s.type } : s;
+    });
+  }, [selectedCorridorDetail, stopList]);
+  const corridorRefStop = useMemo((): SeedStop | null => {
+    if (!selectedCorridorId || !corridorStopsList.length) return null;
+    const c = corridorCenter(corridorStopsList);
+    if (!c) return null;
+    return {
+      code: selectedCorridorId,
+      name: `Koridor ${selectedCorridorId}`,
+      lat: c.lat,
+      lon: c.lon,
+      routes: [selectedCorridorId],
+      type: "halte",
+    };
+  }, [selectedCorridorId, corridorStopsList]);
+
+  // Garis rute koridor per arah + warna rute (revisi 22:14 WIB —
+  // permintaan Abdul "tambah garis rutenya juga"). Warna dari detail
+  // API (route_color, tanpa #); fallback hijau koridor 6 bila kosong.
+  const corridorLines = useMemo(
+    () => (selectedCorridorDetail ? corridorRouteLines(selectedCorridorDetail) : []),
+    [selectedCorridorDetail],
+  );
+  const corridorLineColor = useMemo(
+    () => `#${selectedCorridorDetail?.color || "1BAC47"}`,
+    [selectedCorridorDetail],
+  );
 
   const lookupCode = useCallback(
     async (code: string): Promise<SeedStop | null> => {
@@ -835,8 +927,11 @@ export function App() {
     // (dari detail rute bila sudah dimuat, else termini nama panjang
     // rute itu). TANPA opsi via patokan — via hanya berlaku di mode
     // halte (keputusan filter mode rute: hanya Arah, lihat §4 riset).
-    if (isRouteMode) {
-      if (selectedRouteDetail) return selectedRouteDetail.directions.map((d) => d.headsign);
+    // v1.9.0 — mode koridor sama: headsign koridor terpilih saja.
+    if (isRouteMode || isCorridorMode) {
+      const detail = isCorridorMode ? selectedCorridorDetail : selectedRouteDetail;
+      if (detail) return detail.directions.map((d) => d.headsign);
+      if (isCorridorMode) return selectedCorridorId ? [corridorLong(selectedCorridorId)] : [];
       if (selectedRoute) return terminiForRoute(selectedRoute.id, ROUTE_INFO);
       return [];
     }
@@ -846,7 +941,7 @@ export function App() {
         : directionOptions(refStop.routes, filterRoute, ROUTE_INFO);
     const via = viaShortcutsFor(refStop.code).map((v) => `VIA:${v.code}`);
     return [...base, ...via];
-  }, [refStop.routes, refStop.code, filterRoute, routeDetail, isRouteMode, selectedRoute, selectedRouteDetail]);
+  }, [refStop.routes, refStop.code, filterRoute, routeDetail, isRouteMode, isCorridorMode, selectedRoute, selectedRouteDetail, selectedCorridorId, selectedCorridorDetail]);
   useEffect(() => {
     if (filterDir !== "ALL" && !dirs.includes(filterDir)) setFilterDir("ALL");
   }, [dirs, filterDir]);
@@ -877,22 +972,25 @@ export function App() {
     // bus store yang rutenya = rute terpilih, disaring arah bila ada,
     // diurutkan sepanjang rute. Tanpa rute terpilih -> daftar kosong
     // (App menampilkan pesan "pilih rute dulu", bukan "belum ada bus").
-    if (isRouteMode) {
-      if (!selectedRouteCode) {
+    // v1.9.0 — mode koridor SAMA, dengan id + detail koridor (rute utama).
+    if (isRouteMode || isCorridorMode) {
+      const code = isCorridorMode ? selectedCorridorId : selectedRouteCode;
+      const detail = isCorridorMode ? selectedCorridorDetail : selectedRouteDetail;
+      if (!code) {
         return { rows: [], emptyState: false, geoChipList: [], geoHiddenUnknown: 0, geoLoading: false, viaHiddenUnknown: 0 };
       }
-      let rbase = [...storeRef.current.buses.values()].filter((b) => b.route === selectedRouteCode);
+      let rbase = [...storeRef.current.buses.values()].filter((b) => b.route === code);
       if (filterDir !== "ALL") {
         rbase = rbase.filter((b) => {
-          if (selectedRouteDetail) {
-            const c = classifyBusDirection(b, selectedRouteDetail);
+          if (detail) {
+            const c = classifyBusDirection(b, detail);
             if (c.direction && c.direction.headsign === filterDir) return true;
           }
           return dirMatchesFilter(b, filterDir);
         });
       }
       return {
-        rows: sortRouteRows(rbase, selectedRouteDetail),
+        rows: sortRouteRows(rbase, detail),
         emptyState: rbase.length === 0 && storeRef.current.buses.size > 0,
         geoChipList: [],
         geoHiddenUnknown: 0,
@@ -1013,7 +1111,7 @@ export function App() {
       viaHiddenUnknown: viaHidden,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refStop, filterRoute, filterDir, filterGeo, noiseLevel, tick, routeDetail, routeDetailsById, stopList, isRouteMode, selectedRouteCode, selectedRouteDetail, patokanRoutesInfo]);
+  }, [refStop, filterRoute, filterDir, filterGeo, noiseLevel, tick, routeDetail, routeDetailsById, stopList, isRouteMode, isCorridorMode, selectedRouteCode, selectedRouteDetail, selectedCorridorId, selectedCorridorDetail, patokanRoutesInfo]);
 
   // Bila chip geografis berubah / hilang, filter geografis yang
   // tidak lagi ada kembali ke "ALL" (jangan sampai filter usang
@@ -1031,9 +1129,11 @@ export function App() {
       // v1.3.0 mode rute: label arah dari detail rute terpilih.
       // v1.3.3 — trip_id di label ini adalah trip_id LIVE bus (bila
       // pesan membawanya), bukan tripId API per arah.
-      if (isRouteMode) {
-        if (!selectedRouteDetail || b.route !== selectedRouteDetail.id) return null;
-        const c = classifyBusDirection(b, selectedRouteDetail);
+      // v1.9.0 — mode koridor sama: label arah dari detail koridor.
+      if (isRouteMode || isCorridorMode) {
+        const detail = isCorridorMode ? selectedCorridorDetail : selectedRouteDetail;
+        if (!detail || b.route !== detail.id) return null;
+        const c = classifyBusDirection(b, detail);
         if (!c.direction) return null;
         return `${directionLabelForBus(c.direction, b.tripId)} — ${confidenceLabel(c.confidence)}`;
       }
@@ -1042,7 +1142,7 @@ export function App() {
       if (!c.direction) return null;
       return `${directionLabelForBus(c.direction, b.tripId)} — ${confidenceLabel(c.confidence)}`;
     },
-    [routeDetail, isRouteMode, selectedRouteDetail],
+    [routeDetail, isRouteMode, isCorridorMode, selectedRouteDetail, selectedCorridorDetail],
   );
 
   const stopListType = useCallback(
@@ -1211,8 +1311,10 @@ export function App() {
               loop, keputusan Abdul 20:47 WIB). Kartu Halte = yang ada
               sekarang (tidak berubah); kartu Rute = pencarian rute.
               Mode daftar mengikuti kartu aktif: Halte = mode halte,
-              Rute = mode rute (daftar kosong sampai rute dipilih). */}
-          <SearchCarousel index={cardIndex} onChange={setCardIndex} labels={["Halte", "Rute"]}>
+              Rute = mode rute (daftar kosong sampai rute dipilih).
+              v1.9.0 — kartu ketiga Koridor: pemilih koridor 1–13,
+              di bawahnya peta live koridor yang dipilih (rute utama). */}
+          <SearchCarousel index={cardIndex} onChange={setCardIndex} labels={["Halte", "Rute", "Koridor"]}>
             <RefSearch
               stopList={stopList}
               refStop={{ code: refStop.code, name: refStop.name, lat: refStop.lat, lon: refStop.lon, routes: refStop.routes, type: refStop.type }}
@@ -1223,6 +1325,7 @@ export function App() {
               showServerSearchButton={false}
             />
             <RouteSearch routes={routeList} selected={selectedRoute} onSelect={selectRoute} routesSource={routeListSource} />
+            <CorridorPicker selected={selectedCorridorId} onSelect={selectCorridor} />
           </SearchCarousel>
           {/* v1.2.20 — tombol lipatan filter HANYA panah (revisi Abdul
               20:32 WIB): ▾ = filter tersembunyi, ketuk untuk tampil;
@@ -1241,7 +1344,7 @@ export function App() {
               {filtersOpen ? "▴" : "▾"}
             </button>
           </div>
-          {filtersOpen && !isRouteMode && (
+          {filtersOpen && !isRouteMode && !isCorridorMode && (
             <>
           <div className="btn-row">
             <button type="button" className="btn" onClick={nearbyStops}>
@@ -1411,7 +1514,7 @@ export function App() {
               kontainer info koneksi di bawah judul (default
               tersembunyi). Judul sendiri tidak berubah. */}
           <div className="bus-heading-row">
-            <h2>{isRouteMode ? (selectedRoute ? routeDisplay(selectedRoute) : "Rute") : refStop.name}</h2>
+            <h2>{isRouteMode ? (selectedRoute ? routeDisplay(selectedRoute) : "Rute") : isCorridorMode ? (selectedCorridorId ? `Koridor ${selectedCorridorId} — ${corridorLong(selectedCorridorId)}` : "Koridor") : refStop.name}</h2>
             <button
               type="button"
               className="conn-dot"
@@ -1438,11 +1541,13 @@ export function App() {
                   ? "dinamis dari POST /v1/bus"
                   : topicsInfo.source === "route-fallback"
                     ? "fallback topik rute (POST gagal/kosong)"
-                    : topicsInfo.source === "route"
-                      ? "topik rute"
-                      : topicsInfo.source === "map"
-                        ? "peta + patokan (topik viewport)"
-                        : "hardcode"}
+                    : topicsInfo.source === "corridor"
+                      ? "topik koridor"
+                      : topicsInfo.source === "route"
+                        ? "topik rute"
+                        : topicsInfo.source === "map"
+                          ? "peta + patokan (topik viewport)"
+                          : "hardcode"}
                 )
               </div>
             </div>
@@ -1454,6 +1559,39 @@ export function App() {
               dan hanya bisa diganti lewat Mode developer di bawah. */}
           {isRouteMode && !selectedRoute ? (
             <p className="small">Pilih rute dulu di kartu Rute di atas untuk melihat bus live rute tersebut.</p>
+          ) : isCorridorMode && !selectedCorridorId ? (
+            <p className="small">Pilih koridor dulu di kartu Koridor di atas untuk melihat peta live koridor tersebut.</p>
+          ) : isCorridorMode ? (
+            /* v1.9.0 — peta koridor (mode Koridor, perintah Abdul
+                4 Des 2026): pemilih di kartu Koridor, peta di sini
+                (bukan daftar bus di bawah map). Bus = rows (rute
+                utama koridor), halte = halte koridor dari detail
+                rute; + garis rute per arah (revisi 22:14 WIB);
+                tanpa follow/"Jadikan patokan".
+                REVISI 22:14 WIB — cabang ini MENDAHULUI view "map":
+                bila tjView="map" tersimpan (peta dev semua-halte),
+                cabang view di bawah sempat menelan peta koridor dan
+                menampilkan SEMUA 403 halte (laporan Abdul 22:13 WIB,
+                screenshot Velodrome H00258P di peta Koridor 6).
+                Peta koridor adalah isi mode Koridor — view tidak
+                berlaku di sini. */
+            corridorRefStop && (
+              <LiveMap
+                scope="corridor"
+                buses={rows}
+                stops={corridorStopsList}
+                refStop={corridorRefStop}
+                savedRefStop={refStop}
+                now={now}
+                theme={theme}
+                routeLines={corridorLines}
+                routeLineColor={corridorLineColor}
+                onViewportChange={handleViewportChange}
+                onMyLocationChange={handleMyLocationChange}
+                onSelectBus={openDetail}
+                onMakeRef={setRef}
+              />
+            )
           ) : view === "map" ? (
             <LiveMap
               buses={mapBuses.shown}
@@ -1495,13 +1633,15 @@ export function App() {
               <BusList rows={rows} emptyState={emptyState} refStop={refStop} now={now} stopListType={stopListType} dirText={dirText} routeMode={isRouteMode} onSelect={openDetail} />
             </>
           ) : (
-            <BusTable rows={rows} emptyState={emptyState} refStop={refStop} hiddenCols={hiddenCols} now={now} stopListType={stopListType} dirText={dirText} routeMode={isRouteMode} onRowClick={openDetail} />
+            <BusTable rows={rows} emptyState={emptyState} refStop={refStop} hiddenCols={hiddenCols} now={now} stopListType={stopListType} dirText={dirText} routeMode={isRouteMode || isCorridorMode} onRowClick={openDetail} />
           )}
-          {(mapActive ? mapBuses.total : rows.length) === 0 && !emptyState && !(isRouteMode && !selectedRoute) && (
+          {(mapActive ? mapBuses.total : rows.length) === 0 && !emptyState && !(isRouteMode && !selectedRoute) && !(isCorridorMode && !selectedCorridorId) && (
             <p className="small">
               {isRouteMode
                 ? `Belum ada bus live rute ${selectedRouteCode}. Hubungkan live dan tunggu pesan pertama.`
-                : "Belum ada data bus. Hubungkan live dan tunggu pesan pertama."}
+                : isCorridorMode
+                  ? `Belum ada bus live koridor ${selectedCorridorId}. Hubungkan live dan tunggu pesan pertama.`
+                  : "Belum ada data bus. Hubungkan live dan tunggu pesan pertama."}
             </p>
           )}
         </section>
@@ -1529,9 +1669,11 @@ export function App() {
                 ? "dinamis dari POST /v1/bus"
                 : topicsInfo.source === "route-fallback"
                   ? "fallback topik rute (POST gagal/kosong)"
-                  : topicsInfo.source === "map"
-                    ? "peta + patokan (topik viewport)"
-                    : "hardcode"}
+                  : topicsInfo.source === "corridor"
+                    ? "topik koridor"
+                    : topicsInfo.source === "map"
+                      ? "peta + patokan (topik viewport)"
+                      : "hardcode"}
               ) · Layar: {breakpoint}
             </p>
             {/* v1.2.17 — pindahan dari atas daftar bus (perintah
@@ -1718,7 +1860,7 @@ export function App() {
         pesan live), ETA live dari pesan, perkiraan kecepatan, atau perkiraan jadwal — bukan ETA live bila bukan dari pesan
         live. Halaman HTML v13.26 tidak diubah oleh proyek ini.
         <br />
-        Versi aplikasi: v1.8.0 (peta halte patokan menempel di atas daftar kedatangan).
+        Versi aplikasi: v1.9.0 (slide Koridor + 220 halte koridor 1–13 di pencarian).
         {/* v1.2.14 — tombol Mode developer pindah ke paling bawah,
             atas klarifikasi Abdul 20:11 WIB ("tombol modenya
             maksudku"): tombol ini yang dipindah, bukan panelnya
