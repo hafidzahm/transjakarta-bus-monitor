@@ -412,6 +412,10 @@ body {
 .live-map-wrap { position: relative; }
 .live-map { height: 520px; border-radius: 16px; border: 1px solid var(--color-neutral-200); overflow: hidden; background: var(--color-neutral-100); }
 @media (max-width: 700px) { .live-map { height: 420px; } }
+/* v1.8.0 — peta patokan menempel di Daftar: lebih pendek, sama seperti
+   peta Detail Bus (320/260 px), supaya daftar tetap terlihat. */
+.ref-stop-map .live-map { height: 320px; }
+@media (max-width: 700px) { .ref-stop-map .live-map { height: 260px; } }
 .live-map .maplibre-ctrl-group { background: var(--color-surface); }
 .live-map .maplibre-ctrl-group button { background: var(--color-surface); }
 .live-map .maplibre-ctrl-attrib { background: var(--color-surface); color: var(--color-neutral-700); font-size: 11px; }

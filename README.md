@@ -1,8 +1,31 @@
-# Monitor Bus TJ — React (FE) + NestJS (BE) — v1.7.0
+# Monitor Bus TJ — React (FE) + NestJS (BE) — v1.8.0
 
 Port halaman tunggal `mqtt-live-7b-browser.html` (v13.26) menjadi aplikasi
 terpisah: frontend React + Vite + TypeScript, backend NestJS + TypeScript.
 **File HTML lama tidak diubah** — proyek ini hidup berdampingan dengannya.
+
+## v1.8.0 — peta halte patokan menempel di Daftar (4 Des 2026)
+
+- Peta halte patokan di mode normal (bukan Mode developer), menempel
+  di atas daftar kedatangan seperti peta di halaman Detail Bus —
+  daftar tetap di bawah. Isinya hanya yang ada di rute patokan:
+  marker halte patokan + marker bus live dari daftar (tanpa garis
+  rute, tanpa halte lain). Klik bus → kartu singkat + tombol detail
+  lengkap; klik halte → kartu singkat tanpa tombol "Jadikan
+  patokan" (halte itu sudah patokan). Tanpa tombol follow lokasi
+  saya. Kamera fit ke patokan + bus sekali saat dibuka / patokan
+  berubah (plus sekali saat bus live pertama muncul); tanpa
+  auto-follow; tombol "Pusatkan ke {patokan}" mengembalikan
+  bingkai itu. Peta tidak mengubah patokan dan tidak butuh topik
+  MQTT baru (bus = rows, topik patokan sudah ada). Tinggi peta
+  ringkas 320/260 px seperti peta Detail Bus. Hanya tampil di
+  tampilan Daftar mode patokan (bukan mode Rute / Tabel).
+- LiveMap kini punya prop `scope: "all" | "refStop"` (default
+  "all" — peta semua-bus Mode developer tidak berubah).
+- Tes: FE 171/171 (termasuk 2 tes baru LiveMap scope), tsc
+  bersih; verifikasi Playwright 15/15 (harness sementara:
+  marker bus + kartu bus + detail lengkap, kartu halte tanpa
+  "Jadikan patokan", peta menempel di halaman utama).
 
 ## v1.7.0 — halte di peta Detail Bus bisa diklik (4 Des 2026)
 

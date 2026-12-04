@@ -20,6 +20,12 @@
 // refStop di sini = PATOKAN EFEKTIF mode peta (lokasi saya / pusat
 // peta), BUKAN patokan tersimpan — yang tersimpan ada di savedRefStop
 // dan hanya dipakai tombol "Jadikan patokan".
+// v1.8.0 — scope "refStop" (peta halte patokan, mode normal, perintah
+// Abdul 4 Des 2026): App mengirim buses=rows (daftar kedatangan) +
+// stops=[patokan] saja; tanpa garis rute, tanpa follow lokasi,
+// tanpa tombol "Jadikan patokan"; kamera fit ke patokan + bus.
+// Peta ini TIDAK mengubah patokan (gerbang mapActive di App tetap
+// mati) dan TIDAK butuh topik baru.
 import { useEffect, useRef, useState } from "react";
 import { Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl } from "maplibre-gl";
 // Worker MapLibre sebagai string (?raw) -> Blob URL, BUKAN file terpisah
@@ -49,6 +55,10 @@ try {
 export interface LiveMapProps {
   buses: BusRecord[];
   stops: SeedStop[];
+  // v1.8.0 — "all" (peta semua-bus Mode developer, default) atau
+  // "refStop" (peta halte patokan mode normal: buses=rows, stops=
+  // [patokan], tanpa follow/"Jadikan patokan", fit patokan+bus).
+  scope?: "all" | "refStop";
   // Patokan EFEKTIF mode peta (lokasi saya / pusat peta) — dipakai
   // center awal, ETA kartu bus, legenda, tombol "Pusatkan ke".
   refStop: StopRef;
@@ -82,6 +92,7 @@ function etaText(b: BusRecord, ref: StopRef, now: number): { text: string; cls: 
 export function LiveMap({
   buses,
   stops,
+  scope = "all",
   refStop,
   savedRefStop,
   now,
@@ -374,11 +385,57 @@ export function LiveMap({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // v1.8.0 — mode patokan: bingkai patokan + bus live (bukan sekadar
+  // center patokan). Dipakai fit awal dan tombol "Pusatkan ke".
+  const fitRefStop = (animate: boolean) => {
+    const map = mapRef.current;
+    if (!map || refStop.lat === undefined || refStop.lon === undefined) return;
+    const pts: [number, number][] = [[refStop.lon, refStop.lat]];
+    for (const b of buses) if (b.lat !== undefined && b.lon !== undefined) pts.push([b.lon, b.lat]);
+    if (pts.length === 1) {
+      map.flyTo({ center: pts[0], zoom: 15, duration: animate ? 500 : 0 });
+      return;
+    }
+    const lons = pts.map((p) => p[0]);
+    const lats = pts.map((p) => p[1]);
+    map.fitBounds(
+      [
+        [Math.min(...lons), Math.min(...lats)],
+        [Math.max(...lons), Math.max(...lats)],
+      ],
+      { padding: 40, maxZoom: 16, duration: animate ? 500 : 0 },
+    );
+  };
+
+  // v1.8.0 — fit sekali saat peta patokan dibuka / patokan berubah,
+  // plus sekali lagi saat bus live pertama muncul (bus mengalir
+  // masuk beberapa detik setelah ganti patokan). Sesudah itu tidak
+  // pernah fit ulang — geser/zoom pengguna tidak diganggu (pola
+  // "fit sekali" BusDetailMap).
+  const fittedRefRef = useRef<string | null>(null);
+  const fittedWithBusesRef = useRef(false);
+  useEffect(() => {
+    if (scope !== "refStop" || !mapReady) return;
+    const hasBuses = buses.some((b) => b.lat !== undefined && b.lon !== undefined);
+    if (fittedRefRef.current === refStop.code) {
+      if (!hasBuses || fittedWithBusesRef.current) return;
+      fittedWithBusesRef.current = true;
+    } else {
+      fittedRefRef.current = refStop.code;
+      fittedWithBusesRef.current = hasBuses;
+    }
+    fitRefStop(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scope, mapReady, refStop, buses]);
+
   const centerOnRef = () => {
     const map = mapRef.current;
-    if (map && refStop.lat !== undefined && refStop.lon !== undefined) {
-      map.flyTo({ center: [refStop.lon, refStop.lat], zoom: Math.max(map.getZoom(), 13) });
+    if (!map || refStop.lat === undefined || refStop.lon === undefined) return;
+    if (scope === "refStop") {
+      fitRefStop(true);
+      return;
     }
+    map.flyTo({ center: [refStop.lon, refStop.lat], zoom: Math.max(map.getZoom(), 13) });
   };
 
   // Satu tombol lokasi (D7): ketuk pertama = nyalakan watch + ikuti
@@ -409,7 +466,7 @@ export function LiveMap({
   const nearest = selStop ? nearestBusesForStop(selStop, buses, now, 3) : [];
 
   return (
-    <div className="live-map-wrap">
+    <div className={scope === "refStop" ? "live-map-wrap ref-stop-map" : "live-map-wrap"}>
       <div ref={containerRef} className="live-map" role="application" aria-label="Peta live bus dan halte" />
       {mapError && (
         <p className="small live-map-error" role="alert">
@@ -421,15 +478,17 @@ export function LiveMap({
         <button type="button" className="btn" onClick={centerOnRef}>
           Pusatkan ke {refStop.name}
         </button>
-        <button
-          type="button"
-          className={follow ? "btn btn-primary" : "btn"}
-          onClick={toggleMyLocation}
-          disabled={myLocDisabled}
-          aria-pressed={follow}
-        >
-          📍 {myLocLabel}
-        </button>
+        {scope !== "refStop" && (
+          <button
+            type="button"
+            className={follow ? "btn btn-primary" : "btn"}
+            onClick={toggleMyLocation}
+            disabled={myLocDisabled}
+            aria-pressed={follow}
+          >
+            📍 {myLocLabel}
+          </button>
+        )}
         <span className="small live-map-count">
           {buses.filter((b) => b.lat !== undefined && b.lon !== undefined).length} bus ·{" "}
           {stops.length - noCoordStops} halte di peta
@@ -446,7 +505,7 @@ export function LiveMap({
         <span><span className="live-map-legend-bus">▲</span> Bus live (panah = arah jalan)</span>
         <span><span className="live-map-legend-stop">○</span> Halte</span>
         <span><span className="live-map-legend-ref">◎</span> Patokan: {refStop.name}</span>
-        <span><span className="live-map-legend-me">●</span> Lokasi saya</span>
+        {scope !== "refStop" && <span><span className="live-map-legend-me">●</span> Lokasi saya</span>}
       </div>
 
       {selBus && (
@@ -497,14 +556,16 @@ export function LiveMap({
               </dd>
             </div>
           </dl>
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={savedRefStop.code === selStop.code}
-            onClick={() => onMakeRef(selStop)}
-          >
-            {savedRefStop.code === selStop.code ? "Ini patokan saat ini" : "Jadikan patokan"}
-          </button>
+          {scope !== "refStop" && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={savedRefStop.code === selStop.code}
+              onClick={() => onMakeRef(selStop)}
+            >
+              {savedRefStop.code === selStop.code ? "Ini patokan saat ini" : "Jadikan patokan"}
+            </button>
+          )}
         </div>
       )}
       <span className="small live-map-attr">
