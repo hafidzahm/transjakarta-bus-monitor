@@ -1,0 +1,33 @@
+{
+  "dependencies": {
+    "@nestjs/common": "^11.0.0",
+    "@nestjs/core": "^11.0.0",
+    "@nestjs/platform-express": "^11.0.0",
+    "reflect-metadata": "^0.2.0",
+    "rxjs": "^7.8.0"
+  },
+  "description": "Backend NestJS untuk monitor bus TJ: proxy API Transjakarta (token guest saja) + topik dinamis + seed halte.",
+  "devDependencies": {
+    "@nestjs/cli": "^11.0.0",
+    "@nestjs/testing": "^11.0.0",
+    "@types/express": "^4.17.0",
+    "@types/jest": "^29.5.0",
+    "@types/node": "^22.0.0",
+    "@types/supertest": "^6.0.0",
+    "jest": "^29.7.0",
+    "supertest": "^7.0.0",
+    "ts-jest": "^29.1.0",
+    "typescript": "^5.5.0"
+  },
+  "license": "MIT",
+  "name": "bus-monitor-backend",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.json && mkdir -p dist/tj/data && cp src/data/seeds.json dist/tj/data/seeds.json",
+    "start": "node dist/main.js",
+    "start:dev": "nest start --watch",
+    "test": "jest --config jest.config.js",
+    "test:e2e": "jest --config test/jest-e2e.js"
+  },
+  "version": "1.0.0"
+}

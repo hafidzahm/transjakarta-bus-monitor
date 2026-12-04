@@ -1,0 +1,244 @@
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { App } from "./App";
+
+vi.mock("mqtt", () => {
+  const makeClient = () => ({
+    connected: false,
+    on: vi.fn(),
+    subscribe: vi.fn((_t: unknown, _o: unknown, cb?: (err?: Error | null) => void) => cb && cb(null)),
+    unsubscribe: vi.fn(),
+    end: vi.fn(),
+  });
+  return { default: { connect: vi.fn(() => makeClient()) } };
+});
+
+import mqtt from "mqtt";
+
+function onHandler(client: any, event: string): (...args: any[]) => void {
+  const call = client.on.mock.calls.find((c: any[]) => c[0] === event);
+  if (!call) throw new Error("handler tidak ditemukan: " + event);
+  return call[1];
+}
+
+describe("App smoke (mqtt + BE di-mock)", () => {
+  const realFetch = global.fetch;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    global.fetch = vi.fn(async (url: unknown) => {
+      const u = String(url);
+      if (u.includes("/api/config"))
+        return { ok: true, status: 200, json: async () => ({ broker: "wss://mqtt.tj.co.id:8084/mqtt", source: "config" }) } as any;
+      if (u.includes("/api/topics"))
+        return { ok: true, status: 200, json: async () => ({ topics: ["/mobile_armada/+/7B/#"], source: "dynamic" }) } as any;
+      return { ok: false, status: 404, json: async () => ({}) } as any;
+    }) as any;
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    global.fetch = realFetch;
+  });
+
+  it("render patokan default, auto-connect persis aplikasi, pesan live jadi kartu daftar (default)", async () => {
+    const { unmount } = render(<App />);
+    expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
+    expect(screen.getAllByText(/Mampang Prapatan/).length).toBeGreaterThan(0);
+
+    const connectMock = (mqtt as any).connect;
+    await vi.waitFor(() => expect(connectMock).toHaveBeenCalled());
+    // Opsi connect: tanpa clientId, tanpa auth (persis aplikasi).
+    const opts = connectMock.mock.calls[0][1];
+    expect(opts.clientId).toBeUndefined();
+    expect(opts.username).toBeUndefined();
+    expect(opts.password).toBeUndefined();
+    expect(opts.reconnectPeriod).toBe(0);
+
+    const client = connectMock.mock.results[0].value;
+    onHandler(client, "connect")();
+    onHandler(client, "message")(
+      "/mobile_armada/0021-0020/BMP-240340",
+      Buffer.from(
+        JSON.stringify({
+          bus_body_no: "BMP-240340",
+          route_code: "7B",
+          snap_latitude: -6.24,
+          snap_longitude: 106.82,
+          next_stops: "H00123P-Mampang Prapatan",
+          eta_by_parent_stop_id: { H00123P: 7 },
+          stops: [{ a: 1 }],
+          timestamp: Math.floor(Date.now() / 1000),
+        }),
+      ),
+    );
+    // Render throttle 3 detik halaman: kartu muncul paling lambat ~3 detik.
+    expect(await screen.findByText("7 min", {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.getByText("BMP-240340")).toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    unmount();
+  });
+
+  it("v1.2.17 — opsi daftar/tabel hanya di Mode developer: toggle ke Tabel menampilkan tabel dan pilihan tersimpan", async () => {
+    const { unmount } = render(<App />);
+    expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
+    const connectMock = (mqtt as any).connect;
+    await vi.waitFor(() => expect(connectMock).toHaveBeenCalled());
+    const client = connectMock.mock.results[0].value;
+    onHandler(client, "connect")();
+    onHandler(client, "message")(
+      "/mobile_armada/0021-0020/BMP-240340",
+      Buffer.from(
+        JSON.stringify({
+          bus_body_no: "BMP-240340",
+          route_code: "7B",
+          snap_latitude: -6.24,
+          snap_longitude: 106.82,
+          next_stops: "H00123P-Mampang Prapatan",
+          eta_by_parent_stop_id: { H00123P: 7 },
+          stops: [{ a: 1 }],
+          timestamp: Math.floor(Date.now() / 1000),
+        }),
+      ),
+    );
+    expect(await screen.findByText("7 min", {}, { timeout: 5000 })).toBeInTheDocument();
+    // Panel utama tidak lagi menampilkan tombol Daftar/Tabel.
+    expect(screen.queryByRole("button", { name: "Tabel" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Mode developer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Tabel" }));
+    expect(screen.getByText("[BMP-240340]")).toBeInTheDocument();
+    expect(screen.queryByRole("table")).toBeInTheDocument();
+    expect(localStorage.getItem("tjView")).toBe("table");
+    unmount();
+    // Render baru dengan pilihan tersimpan: langsung tabel, tanpa pesan.
+    localStorage.setItem("tjView", "table");
+    render(<App />);
+    expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
+    expect(screen.queryByRole("table")).toBeInTheDocument();
+  });
+
+  it("v1.2.20 — lipatan filter: default tersembunyi, tombol HANYA panah, pilihan tersimpan", async () => {
+    localStorage.removeItem("tjFiltersOpen");
+    render(<App />);
+    expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
+    // Default tersembunyi (v1.2.20): chip rute tidak tampil, tombol
+    // hanya panah bawah (aria-label untuk pembaca layar).
+    expect(screen.queryByRole("button", { name: "Semua rute" })).not.toBeInTheDocument();
+    const toggle = screen.getByRole("button", { name: "Tampilkan filter" });
+    expect(toggle.textContent).toBe("▾");
+    fireEvent.click(toggle);
+    expect(screen.getByRole("button", { name: "Semua rute" })).toBeInTheDocument();
+    expect(localStorage.getItem("tjFiltersOpen")).toBe("1");
+    const toggle2 = screen.getByRole("button", { name: "Sembunyikan filter" });
+    expect(toggle2.textContent).toBe("▴");
+    fireEvent.click(toggle2);
+    expect(screen.queryByRole("button", { name: "Semua rute" })).not.toBeInTheDocument();
+    expect(localStorage.getItem("tjFiltersOpen")).toBe("0");
+  });
+
+  it("v1.3.0 — kartu Rute: geser ke Rute tanpa rute terpilih = daftar kosong + pesan pilih rute dulu", async () => {
+    render(<App />);
+    expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Kartu Rute" }));
+    expect(screen.getByText("Pilih rute dulu di kartu Rute di atas untuk melihat bus live rute tersebut.")).toBeInTheDocument();
+    // Pilih rute 7B via Enter kode eksak di input Rute.
+    const routeInput = screen.getByLabelText("Rute") as HTMLInputElement;
+    fireEvent.focus(routeInput);
+    fireEvent.change(routeInput, { target: { value: "7B" } });
+    fireEvent.keyDown(routeInput, { key: "Enter" });
+    await vi.waitFor(() => expect(screen.queryByText("Pilih rute dulu di kartu Rute di atas untuk melihat bus live rute tersebut.")).not.toBeInTheDocument());
+    expect(screen.getByRole("heading", { name: "7B — Kampung Rambutan - Blok M" })).toBeInTheDocument();
+  });
+
+  it("v1.3.1 — lingkaran sinyal di samping judul: klik menampilkan/menyembunyikan kontainer info koneksi (default tersembunyi)", async () => {
+    render(<App />);
+    expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
+    // Default tersembunyi: teks banner koneksi tidak tampil.
+    expect(screen.queryByText(/Tidak ada koneksi — tampilan membeku/)).not.toBeInTheDocument();
+    const dot = screen.getByRole("button", { name: "Tampilkan info koneksi" });
+    fireEvent.click(dot);
+    expect(screen.getByText(/Tidak ada koneksi — tampilan membeku/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Sembunyikan info koneksi" }));
+    expect(screen.queryByText(/Tidak ada koneksi — tampilan membeku/)).not.toBeInTheDocument();
+  });
+
+  it("pengaturan area/noise/kolom tidak tampil di panel utama, hanya di Mode developer", async () => {
+    render(<App />);
+    expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
+    expect(screen.queryByText("Level luas area:")).not.toBeInTheDocument();
+    expect(screen.queryByText("Kolom tampil:")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Mode developer" }));
+    expect(screen.getByText("Level luas area:")).toBeInTheDocument();
+    expect(screen.getByText("Level noise:")).toBeInTheDocument();
+    expect(screen.getByText("Kolom tampil:")).toBeInTheDocument();
+  });
+
+  it("close dari klien lama yang sudah digantikan tidak boleh menjadwalkan reconnect (regresi flap 1 detik)", async () => {
+    const { unmount } = render(<App />);
+    expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
+    const connectMock = (mqtt as any).connect;
+    await vi.waitFor(() => expect(connectMock).toHaveBeenCalledTimes(1));
+    const clientA = connectMock.mock.results[0].value;
+    onHandler(clientA, "connect")();
+    // Putus asli dari klien aktif -> reconnect terjadwal 1000 ms.
+    onHandler(clientA, "close")();
+    await vi.waitFor(() => expect(connectMock).toHaveBeenCalledTimes(2), { timeout: 5000 });
+    const clientB = connectMock.mock.results[1].value;
+    onHandler(clientB, "connect")();
+    // Close TELAT dari klien lama (sudah digantikan klien B): harus diabaikan,
+    // bukan menjadwalkan startMqtt lagi (itu yang membuat flap tiap 1 detik).
+    onHandler(clientA, "close")();
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(connectMock).toHaveBeenCalledTimes(2);
+    unmount();
+  });
+
+  it("v1.4.0 — ketuk kartu membuka Detail Bus (kedatangan per halte), tombol kembali menutupnya", async () => {
+    const { unmount } = render(<App />);
+    expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
+    const connectMock = (mqtt as any).connect;
+    await vi.waitFor(() => expect(connectMock).toHaveBeenCalled());
+    const client = connectMock.mock.results[0].value;
+    onHandler(client, "connect")();
+    onHandler(client, "message")(
+      "/mobile_armada/0021-0020/BMP-240418",
+      Buffer.from(
+        JSON.stringify({
+          bus_body_no: "BMP-240418",
+          route_code: "7B",
+          snap_latitude: -6.249,
+          snap_longitude: 106.824,
+          prev_stops: "H00049P-Duren Tiga",
+          next_stops: "H00123P-Mampang Prapatan",
+          trip_headsign: "Kampung Rambutan via Koridor 13",
+          type: "angkutan_umum_integrasi",
+          eta_by_parent_stop_id: { H00123P: 4, B06782P: 6 },
+          stops: [
+            { parent_stop_id: "H00049P", eta: 1 },
+            { parent_stop_id: "H00123P", eta: 4 },
+            { parent_stop_id: "B06782P", eta: 6 },
+          ],
+          timestamp: Math.floor(Date.now() / 1000),
+        }),
+      ),
+    );
+    const bodyEl = await screen.findByText("BMP-240418", {}, { timeout: 5000 });
+    const card = bodyEl.closest("article");
+    expect(card).not.toBeNull();
+    fireEvent.click(card!);
+    // Detail: judul, kotak info terformat, daftar kedatangan dari halte
+    // berikutnya (Duren Tiga yang sudah lewat tidak ikut), penanda Patokan.
+    expect(await screen.findByRole("heading", { name: "Detail Bus" })).toBeInTheDocument();
+    expect(screen.getByText("ANGKUTAN UMUM INTEGRASI")).toBeInTheDocument();
+    expect(screen.getByText("KAMPUNG RAMBUTAN VIA KORIDOR 13")).toBeInTheDocument();
+    expect(screen.getByText("Kedatangan Bus")).toBeInTheDocument();
+    expect(screen.getByText("Mampang 10")).toBeInTheDocument();
+    expect(screen.getByText("Patokan")).toBeInTheDocument();
+    expect(screen.queryByText("Duren Tiga")).not.toBeInTheDocument();
+    // Kembali: daftar tampil lagi persis seperti semula.
+    fireEvent.click(screen.getByRole("button", { name: "Kembali" }));
+    expect(screen.queryByRole("heading", { name: "Detail Bus" })).not.toBeInTheDocument();
+    expect(screen.getByText("BMP-240418")).toBeInTheDocument();
+    unmount();
+  });
+});

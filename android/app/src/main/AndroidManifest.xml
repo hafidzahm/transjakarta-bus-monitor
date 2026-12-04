@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Live Bus TJ — wrapper Android (v1.2.0). BUKAN aplikasi resmi Transjakarta.
+     Aplikasi ini hanya WebView yang memuat bundle React lokal di assets/www,
+     yang berbicara langsung ke API/MQTT Transjakarta lewat mode langsung
+     (token guest hanya di memori app). Tidak ada data akun pribadi. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.busmonitor.tj"
+    android:versionCode="27"
+    android:versionName="1.4.0">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
+    <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
+
+    <application
+        android:allowBackup="true"
+        android:label="Live Bus TJ"
+        android:icon="@mipmap/ic_launcher"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|keyboardHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

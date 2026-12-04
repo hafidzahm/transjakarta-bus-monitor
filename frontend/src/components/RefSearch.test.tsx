@@ -1,0 +1,99 @@
+import { describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { RefSearch } from "./RefSearch";
+import { SEED_STOPS } from "../data/seeds";
+
+const refStop = SEED_STOPS[0]; // H00123P Mampang Prapatan
+
+function setup() {
+  const onSelect = vi.fn();
+  const onLookupCode = vi.fn().mockResolvedValue(null);
+  const onServerSearch = vi.fn().mockResolvedValue([]);
+  render(
+    <RefSearch
+      stopList={SEED_STOPS}
+      refStop={refStop}
+      onSelect={onSelect}
+      onLookupCode={onLookupCode}
+      onServerSearch={onServerSearch}
+      serverSearching={false}
+    />,
+  );
+  return { onSelect, onLookupCode, onServerSearch };
+}
+
+describe("RefSearch debounce 1 detik", () => {
+  it("v1.2.18 — tanpa catatan 'Mencari halte…'; hasil muncul 1 detik setelah BERHENTI mengetik, ketikan lanjutan me-restart timer", () => {
+    vi.useFakeTimers();
+    try {
+      setup();
+      const input = screen.getByLabelText("Halte") as HTMLInputElement;
+      fireEvent.change(input, { target: { value: "patra" } });
+      expect(screen.queryByText(/Mencari halte/)).toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(999);
+      });
+      expect(screen.queryByText(/Patra Kuningan/)).toBeNull();
+      // Ketikan lanjutan me-restart timer: 999 ms lagi tetap belum ada hasil.
+      fireEvent.change(input, { target: { value: "patra " } });
+      expect(screen.queryByText(/Mencari halte/)).toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(999);
+      });
+      expect(screen.queryByText(/Patra Kuningan/)).toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(screen.getAllByText(/Patra Kuningan/).length).toBeGreaterThan(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Enter menerapkan pencocokan eksak; input tak dikenal kembali ke patokan", async () => {
+    const { onSelect, onLookupCode } = setup();
+    const input = screen.getByLabelText("Halte") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "Duren Tiga" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await vi.waitFor(() => expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ code: "H00049P" })));
+    expect(onLookupCode).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: "Halte Entah" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await vi.waitFor(() => expect(input.value).toBe("H00123P — Mampang Prapatan"));
+  });
+
+  it("v1.2.16 — fokus mengosongkan kolom otomatis; blur tanpa mengetik mengembalikan patokan", () => {
+    setup();
+    const input = screen.getByLabelText("Halte") as HTMLInputElement;
+    expect(input.value).toBe("H00123P — Mampang Prapatan");
+    fireEvent.focus(input);
+    expect(input.value).toBe("");
+    fireEvent.blur(input);
+    expect(input.value).toBe("H00123P — Mampang Prapatan");
+  });
+
+  it("v1.2.16 — fokus lalu mengetik tidak mengosongkan ulang; blur mempertahankan ketikan", () => {
+    setup();
+    const input = screen.getByLabelText("Halte") as HTMLInputElement;
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "patra" } });
+    fireEvent.blur(input);
+    expect(input.value).toBe("patra");
+  });
+
+  it("Escape menutup daftar dan membatalkan timer", () => {
+    vi.useFakeTimers();
+    try {
+      setup();
+      const input = screen.getByLabelText("Halte") as HTMLInputElement;
+      fireEvent.change(input, { target: { value: "patra" } });
+      fireEvent.keyDown(input, { key: "Escape" });
+      act(() => {
+        vi.advanceTimersByTime(10000);
+      });
+      expect(screen.queryByText(/Patra Kuningan/)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

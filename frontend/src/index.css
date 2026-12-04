@@ -1,0 +1,365 @@
+/* Design system monitor bus TJ — diterapkan dari skill modern-web-design:
+   performance-first (tanpa animasi dekoratif; transisi hanya warna/opacity),
+   bold minimalism (tipografi fluid clamp(), whitespace lega, palet terbatas),
+   aksesibilitas (kontras, focus-visible, target sentuh >=44px, skip link,
+   prefers-reduced-motion), dan responsif per breakpoint yang sama dengan
+   logika useViewport/getBreakpoint: mobile <=700px, tablet <=1024px.
+   Tema: dark (v1.1.0) — latar nyaris hitam, panel kartu gelap, teks terang. */
+
+:root {
+  /* Warna: biru TJ diterangkan agar terbaca di latar gelap; netral gelap. */
+  --color-primary: #2f7de1;
+  --color-primary-dark: #1d5cb8;
+  --color-accent: oklch(65% 0.25 30);
+  --color-neutral-50: #0b0f14;
+  --color-neutral-100: #161e2a;
+  --color-neutral-200: #2a3648;
+  --color-neutral-700: #9aa7b8;
+  --color-neutral-900: #e8edf3;
+  --color-live: #4ade80;
+  --color-stale: #fbbf24;
+  --color-more30: #c4b5fd;
+  --color-pink: #f472b6;
+  --color-warn-bg: #2b2113;
+
+  /* Tipografi fluid (skill: clamp()). */
+  --font-size-xs: clamp(0.75rem, 0.7rem + 0.25vw, 0.875rem);
+  --font-size-sm: clamp(0.875rem, 0.8rem + 0.375vw, 1rem);
+  --font-size-base: clamp(1rem, 0.9rem + 0.5vw, 1.125rem);
+  --font-size-lg: clamp(1.25rem, 1.1rem + 0.75vw, 1.5rem);
+  --font-size-xl: clamp(1.75rem, 1.5rem + 1.25vw, 2.25rem);
+
+  /* Spacing fluid (skill). */
+  --space-xs: clamp(0.5rem, 0.4rem + 0.5vw, 0.75rem);
+  --space-sm: clamp(0.75rem, 0.6rem + 0.75vw, 1.125rem);
+  --space-md: clamp(1rem, 0.8rem + 1vw, 1.5rem);
+  --space-lg: clamp(1.5rem, 1.2rem + 1.5vw, 2.25rem);
+
+  --radius: 10px;
+  --elevation-1: 0 1px 3px rgba(0, 0, 0, 0.12);
+  --elevation-2: 0 4px 8px rgba(0, 0, 0, 0.15);
+  --duration-normal: 250ms;
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: var(--font-size-base);
+  line-height: 1.5;
+  color: var(--color-neutral-900);
+  background: var(--color-neutral-50);
+}
+
+.app { max-width: 1280px; margin: 0 auto; padding: var(--space-md); }
+
+.skip-link {
+  position: absolute; left: -9999px; top: 0;
+  background: var(--color-primary); color: #fff; padding: var(--space-xs) var(--space-sm);
+}
+.skip-link:focus { left: var(--space-md); top: var(--space-md); z-index: 50; }
+
+.hero h1 { font-size: var(--font-size-xl); margin: 0 0 var(--space-xs); letter-spacing: -0.01em; }
+.hero .subtitle { margin: 0 0 var(--space-sm); color: var(--color-neutral-700); }
+.hero .status { font-weight: 600; }
+
+.small { font-size: var(--font-size-xs); color: var(--color-neutral-700); }
+
+/* Tombol: target sentuh >=44px, micro-interaction bermakna saja. */
+.btn, .chip, select {
+  min-height: 44px;
+  font-size: var(--font-size-sm);
+  border-radius: var(--radius);
+  transition: background-color var(--duration-normal) var(--ease-in-out), transform 150ms var(--ease-in-out);
+}
+.btn {
+  padding: 10px 18px;
+  border: 1px solid var(--color-neutral-200);
+  background: #1a2433;
+  color: var(--color-neutral-900);
+  cursor: pointer;
+}
+.btn:hover:not(:disabled) { background: #232f42; }
+.btn:active:not(:disabled) { transform: scale(0.98); }
+.btn:disabled { opacity: 0.55; cursor: default; }
+.btn-primary { background: var(--color-primary); border-color: var(--color-primary); color: #fff; }
+.btn-primary:hover:not(:disabled) { background: var(--color-primary-dark); }
+.btn-row { display: flex; flex-wrap: wrap; gap: var(--space-xs); margin: var(--space-sm) 0; }
+
+:focus-visible { outline: 3px solid var(--color-accent); outline-offset: 2px; border-radius: 4px; }
+:focus:not(:focus-visible) { outline: none; }
+
+.panel {
+  background: var(--color-neutral-100);
+  border: 1px solid var(--color-neutral-200);
+  border-radius: 16px;
+  box-shadow: var(--elevation-1);
+  padding: var(--space-md);
+  margin: var(--space-md) 0;
+}
+
+/* Carousel kartu pencarian v1.3.0: Halte <-> Rute, geser loop.
+   Track flex 2 slide @ 100% lebar, digeser dengan transform; overflow
+   hidden di wadah supaya kartu non-aktif tidak terlihat. Tombol panah
+   dan titik di bawah kartu (bukan di atas daftar bus). */
+.search-carousel { overflow: hidden; }
+.search-carousel-track { display: flex; transition: transform 250ms ease-in-out; }
+.search-carousel-slide { flex: 0 0 100%; min-width: 0; }
+.search-carousel-nav { display: flex; align-items: center; justify-content: center; gap: var(--space-xs); margin-top: var(--space-sm); }
+.search-carousel-dots { display: flex; gap: 8px; }
+.search-carousel-dot { background: none; border: 0; color: var(--color-neutral-700); font-size: 14px; min-width: 32px; min-height: 44px; cursor: pointer; }
+.search-carousel-dot-sel { color: var(--color-neutral-900); }
+.ref-combo { position: relative; }
+.ref-combo label, .filter-block label { display: block; font-weight: 600; margin-bottom: 4px; }
+.ref-row { display: flex; gap: var(--space-xs); align-items: stretch; }
+.ref-row input[type="text"] {
+  flex: 1; min-width: 0; min-height: 44px;
+  font-size: var(--font-size-base);
+  padding: 10px 12px;
+  border: 1px solid var(--color-neutral-200);
+  border-radius: var(--radius);
+  background: #1a2433;
+  color: var(--color-neutral-900);
+}
+.ref-note { margin-top: 4px; font-size: var(--font-size-xs); color: var(--color-neutral-700); }
+.ref-list {
+  position: absolute; left: 0; right: 0; top: 100%; z-index: 20;
+  max-height: 320px; overflow-y: auto;
+  background: var(--color-neutral-100); border: 1px solid var(--color-neutral-200);
+  border-radius: var(--radius); box-shadow: var(--elevation-2);
+  margin-top: 4px;
+}
+.ref-item {
+  display: block; width: 100%; min-height: 44px; text-align: left;
+  padding: 10px 12px; border: 0; background: var(--color-neutral-100);
+  color: var(--color-neutral-900); cursor: pointer;
+  font-size: var(--font-size-sm);
+}
+.ref-item:hover { background: #232f42; }
+.ref-item-empty { padding: 10px 12px; color: var(--color-neutral-700); }
+.ref-label { font-weight: 600; margin: var(--space-sm) 0 0; }
+
+.filter-block { margin-top: var(--space-md); }
+.filter-label { font-weight: 600; }
+.chips { display: flex; flex-wrap: wrap; gap: var(--space-xs); margin-top: 4px; }
+.chip {
+  display: inline-flex; align-items: center;
+  padding: 8px 12px; border: 1px solid var(--color-neutral-200);
+  background: #1a2433; color: var(--color-neutral-900); cursor: pointer;
+}
+.chip-sel { border-color: var(--color-primary); box-shadow: 0 0 0 1px var(--color-primary) inset; }
+/* v1.3.3 — chip rute yang terbukti live lewat patokan tapi belum ada
+   di seed: border hijau supaya beda dari chip seed. */
+.chip-live { border-color: #22c55e; }
+.filter-block select { padding: 10px 12px; border: 1px solid var(--color-neutral-200); background: #1a2433; color: var(--color-neutral-900); margin: 0 var(--space-sm) var(--space-xs) 0; }
+.col-toggles { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 4px; }
+.col-toggle { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; font-size: var(--font-size-sm); }
+.col-toggle input { width: 20px; height: 20px; }
+
+.route-panel { border-radius: var(--radius); padding: var(--space-sm); margin-top: var(--space-sm); border: 1px solid var(--color-neutral-200); }
+/* Panel arah rute v1.2.0: daftar halte per arah, patokan disorot. */
+.route-directions { border-radius: var(--radius); padding: var(--space-sm); margin-top: var(--space-sm); border: 1px solid var(--color-neutral-200); }
+.route-directions-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-width: 0; }
+.route-directions-head h3 { margin: 0; min-width: 0; overflow-wrap: break-word; }
+.route-directions-toggle { flex-shrink: 0; }
+.route-directions details { margin-top: var(--space-xs); }
+.route-directions summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
+.route-stop-list { margin: var(--space-xs) 0; padding-left: 20px; font-size: var(--font-size-sm); }
+.route-stop-list li { padding: 2px 0; }
+.route-stop-ref { font-weight: 700; background: rgba(23, 76, 161, 0.25); border-radius: 6px; padding: 2px 6px; }
+.conn-banner { background: var(--color-warn-bg); border: 1px solid #b45309; border-radius: var(--radius); padding: var(--space-sm); margin: var(--space-md) 0; font-weight: 600; color: #fcd34d; }
+/* v1.3.1 — baris judul daftar + lingkaran sinyal, dan kontainer info
+   koneksi di bawah judul (default tersembunyi, dibuka lewat lingkaran). */
+.bus-heading-row { display: flex; align-items: center; gap: 12px; }
+.bus-heading-row h2 { margin: 0; }
+.conn-dot { width: 22px; height: 22px; border-radius: 50%; border: 0; flex-shrink: 0; cursor: pointer; padding: 0; }
+.conn-info { background: #1a2433; border: 1px solid var(--color-neutral-200); border-radius: var(--radius); padding: var(--space-sm); margin: var(--space-sm) 0; }
+
+/* Tabel: scroll horizontal hanya jalan terakhir; header menempel saat scroll. */
+.table-wrap { overflow-x: auto; margin: var(--space-sm) 0; }
+.bus-table { width: 100%; border-collapse: collapse; font-size: var(--font-size-sm); background: var(--color-neutral-100); }
+.bus-table th, .bus-table td { padding: 10px 12px; border-bottom: 1px solid var(--color-neutral-200); vertical-align: top; text-align: left; }
+.bus-table thead th { background: #1e293b; position: sticky; top: 0; }
+.route-badge {
+  display: inline-block; border-radius: 6px; padding: 2px 8px;
+  font-weight: 700; font-size: var(--font-size-xs); line-height: 1.4;
+  white-space: nowrap; flex-shrink: 0;
+}
+.route-badge-plain { background: var(--color-neutral-200); color: var(--color-neutral-900); }
+.bus-pink-badge {
+  display: inline-block; background: var(--color-pink); color: #fff;
+  border-radius: 6px; padding: 1px 7px; margin-left: 4px;
+  font-size: 12px; font-weight: 700;
+}
+.stopicon { display: inline-flex; vertical-align: middle; margin-right: 2px; }
+.stopicon svg { height: 20px; width: auto; }
+.live { color: var(--color-live); font-weight: 700; }
+.stale { color: var(--color-stale); font-weight: 700; }
+.more30 { color: var(--color-more30); font-weight: 700; }
+.log {
+  white-space: pre-wrap; word-break: break-word;
+  background: #0f1622; border-radius: var(--radius);
+  padding: var(--space-sm); max-height: 400px; overflow-y: auto;
+  font-size: var(--font-size-xs);
+}
+
+/* ===== Responsif ===== */
+/* Tablet (<=1024px): padding mengecil, panel satu kolom penuh. */
+@media (max-width: 1024px) {
+  .app { padding: var(--space-sm); }
+  .hero h1 { font-size: var(--font-size-lg); }
+}
+
+/* HP (<=700px): perilaku halaman lama — segmen halte saat ini pecah 2 baris,
+   panel menumpuk vertikal, tombol & chip memenuhi lebar, tabel ringkas. */
+@media (max-width: 700px) {
+  .app { padding: var(--space-xs); }
+  .ref-row { flex-direction: column; }
+  .ref-row .btn { width: 100%; }
+  .btn-row .btn { flex: 1 1 100%; }
+  .filter-block select { width: 100%; margin-right: 0; }
+  .bus-table { font-size: var(--font-size-xs); }
+  .bus-table th, .bus-table td { padding: 8px 8px; }
+  .cur-next { display: block; }
+  .ref-list { max-height: 260px; }
+  .col-toggles { gap: 0 12px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ===== Tampilan kartu default (v1.1.0, dark, meniru kartu aplikasi TJ) ===== */
+.bus-list { display: flex; flex-direction: column; gap: var(--space-sm); margin: var(--space-sm) 0; }
+.bus-card {
+  background: var(--color-neutral-100);
+  border: 1px solid var(--color-neutral-200);
+  border-radius: 16px;
+  box-shadow: var(--elevation-1);
+  padding: 14px 16px;
+}
+/* v1.2.2 — perbaikan kartu terpotong di HP (screenshot 5N & 6B, 27 Okt 2026):
+   Penyebab lama: .bus-card-eta flex-shrink:0 + teks sumber ETA yang panjang
+   (mis. "perkiraan, kecepatan terakhir 33 km/jam, jarak 1,81 km") membuat
+   kolom ETA berukuran max-content, mencuri lebar kolom kiri, sehingga
+   pill nomor bus terjepit lalu pecah di tengah ("JDM-" / "230052") dan
+   baris atas kartu meluber keluar layar kanan (label, menit, jam, dan
+   sumber terpotong). Perbaikan: kolom ETA boleh menyusut dengan
+   min-width:0 dan max-width, teks sumber boleh membungkus, pill TIDAK
+   boleh pecah di tengah (white-space:nowrap — pill pindah utuh ke baris
+   berikut bila perlu, bukan terbelah). */
+.bus-card { min-width: 0; width: 100%; overflow-wrap: break-word; }
+/* v1.2.6 — bus pink (livery bus_pink): latar kartu jadi pink versi dark
+   mode, bukan lagi pill "pink" terpisah. Warna dipilih gelap (#3a1c2c)
+   supaya teks terang tetap terbaca di dark mode — pink terang penuh
+   (#f472b6) sebagai latar akan menyilaukan dan menurunkan kontras.
+   Border pink dipakai sebagai penanda tambahan. Pill "pink" dihapus dari
+   kartu; di tabel pill tetap dipertahankan, karena tabel tidak punya
+   latar kartu untuk menandai bus pink. */
+.bus-card-pink { background: #3a1c2c; border-color: rgba(244, 114, 182, 0.65); }
+.bus-card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; min-width: 0; }
+.bus-card-left { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; flex: 1 1 auto; min-width: 0; }
+.bus-card-ident { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; flex: 1 1 auto; min-width: 0; }
+.bus-card-icon { font-size: 1.5rem; line-height: 1; flex-shrink: 0; }
+.bus-card-body {
+  display: inline-block; border-radius: 6px; padding: 2px 8px;
+  font-weight: 700; font-size: var(--font-size-xs); line-height: 1.4;
+  background: var(--color-neutral-200); color: var(--color-neutral-900);
+  white-space: nowrap; flex-shrink: 0;
+}
+/* v1.2.4 — label ETA jangan pecah huruf ("Kedatanga" / "n" di screenshot
+   7B, 27 Okt 2026): kolom ETA tadinya boleh menyusut (flex 0 1), jadi
+   saat kolom kiri lebar (pill arah panjang, 3 baris), kolom ETA terjepit
+   di bawah lebar kata "Kedatangan" dan CSS membelah kata itu per huruf.
+   Perbaikan: label dibuat nowrap (satu kata utuh, tidak pernah dibelah),
+   dan kolom ETA tidak boleh menyusut (flex 0 0) — yang mengalah adalah
+   kolom kiri, yang memang dirancang membungkus (pill pindah utuh, pill
+   arah membungkus per kata). Lebar kolom ETA jadi selebar labelnya,
+   persis "lebarin dikit" yang diminta. */
+.bus-card-eta { text-align: right; display: flex; flex-direction: column; align-items: flex-end; flex: 0 0 auto; min-width: 0; max-width: 58%; }
+.bus-card-eta-label { font-size: var(--font-size-xs); font-weight: 600; max-width: 100%; white-space: nowrap; }
+.bus-card-eta-value { font-size: var(--font-size-lg); font-weight: 800; line-height: 1.2; white-space: nowrap; }
+.bus-card-eta-value.bus-card-eta-muted { font-size: var(--font-size-sm); font-weight: 600; color: var(--color-neutral-700); white-space: normal; }
+.bus-card-eta-clock { font-size: var(--font-size-base); white-space: nowrap; }
+.bus-card-eta-src { font-size: var(--font-size-xs); color: var(--color-neutral-700); max-width: 100%; overflow-wrap: break-word; line-height: 1.35; }
+/* v1.2.3 — baris bawah kartu (rev 2 + rev 3): kiri halte 2 baris, kanan
+   sumber ETA dengan ruang sendiri (kotak merah), rata kanan, tidak
+   diperebutkan teks halte. */
+/* v1.2.5 — sumber ETA memenuhi kotak ungu (screenshot 7B, 27 Okt 2026):
+   Tadinya kolom sumber di baris bawah berukuran shrink-to-content
+   (flex 0 1 auto): lebarnya mengikuti panjang teks, jadi teks pendek
+   ("ETA server (dari pesan live)") melebar ke kiri melewati kotak yang
+   diinginkan, dan teks panjang tidak terikat kotak itu. Sekarang kolom
+   sumber dibuat LEBAR TETAP sebesar kotak ungu itu (48% lebar kartu,
+   tepi kanannya sejajar kolom ETA atas), dan teks membungkus di dalam
+   kotak itu: kalau penuh, pindah ke baris baru ke bawah seperti biasa,
+   kartu ikut memanjang, tidak terpotong dan tidak meluber ke kiri.
+   Kolom halte kiri mengalah (flex 1 1, min-width 0, membungkus per kata). */
+.bus-card-bottom { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-top: 10px; min-width: 0; }
+.bus-card-bottom .bus-card-eta-src { flex: 0 0 48%; max-width: 48%; text-align: right; }
+.bus-card-dir {
+  display: inline-block; margin-top: 0; max-width: 100%;
+  background: var(--color-neutral-200); color: var(--color-neutral-900);
+  border-radius: 8px; padding: 4px 10px; font-size: var(--font-size-sm);
+  overflow-wrap: break-word;
+}
+.bus-card-stops { margin-top: 0; font-size: var(--font-size-sm); display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }
+.bus-card-stop-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.bus-card-stop { overflow-wrap: break-word; min-width: 0; }
+/* HP: kartu lebih ramping supaya baris atas tidak meluber. */
+@media (max-width: 700px) {
+  .bus-card { padding: 12px; }
+  .bus-card-eta { max-width: 55%; }
+}
+.bus-card-stop { font-weight: 600; }
+
+/* Toggle Daftar/Tabel: berdampingan juga di HP (bukan menumpuk penuh). */
+.view-toggle { flex-wrap: nowrap; }
+.btn-row.view-toggle .btn { flex: 1 1 0; }
+
+/* ===== Detail Bus (v1.4.0) ===== */
+/* Ketuk kartu/baris hanya menambah handler + kursor; isi kartu dan
+   sel tabel tidak berubah tampilannya. */
+.bus-card-clickable { cursor: pointer; }
+.bus-row-clickable { cursor: pointer; }
+.bus-detail-header { display: flex; align-items: center; gap: 10px; margin-bottom: var(--space-sm); }
+.bus-detail-back { font-size: 1.4rem; line-height: 1; padding: 2px 12px; }
+.bus-detail-title { margin: 0; font-size: var(--font-size-lg); }
+.bus-detail-lost { color: var(--color-stale); font-weight: 600; }
+.bus-detail-ident { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: var(--space-sm); }
+.bus-detail-info { display: flex; gap: var(--space-sm); margin-bottom: var(--space-sm); }
+.bus-detail-box {
+  flex: 1 1 0; min-width: 0;
+  background: var(--color-neutral-100); border: 1px solid var(--color-neutral-200);
+  border-radius: var(--radius); padding: var(--space-sm);
+}
+.bus-detail-box-label { font-size: var(--font-size-xs); font-weight: 600; color: var(--color-neutral-700); margin-bottom: 4px; }
+.bus-detail-box-value { font-weight: 700; overflow-wrap: break-word; }
+.bus-detail-section { margin: var(--space-sm) 0 4px; }
+.bus-detail-list { display: flex; flex-direction: column; gap: var(--space-sm); margin: var(--space-sm) 0; }
+.bus-detail-row {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px; min-width: 0;
+  background: var(--color-neutral-100); border: 1px solid var(--color-neutral-200);
+  border-radius: 16px; box-shadow: var(--elevation-1); padding: 12px 16px;
+}
+.bus-detail-row-ref { border-color: var(--color-live); }
+.bus-detail-stop { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; flex: 1 1 auto; min-width: 0; }
+.bus-detail-stop-name { font-weight: 600; overflow-wrap: break-word; min-width: 0; }
+.bus-detail-ref-tag {
+  display: inline-block; border-radius: 6px; padding: 1px 7px; margin-left: 4px;
+  background: var(--color-live); color: #111111;
+  font-size: 12px; font-weight: 700; white-space: nowrap;
+}
+.bus-detail-eta { text-align: right; display: flex; flex-direction: column; align-items: flex-end; flex: 0 0 auto; min-width: 0; }
+.bus-detail-eta-label { font-size: var(--font-size-xs); font-weight: 600; white-space: nowrap; }
+.bus-detail-eta-value { font-size: var(--font-size-lg); font-weight: 800; line-height: 1.2; white-space: nowrap; }
+.bus-detail-eta-clock { font-size: var(--font-size-base); white-space: nowrap; }
+@media (max-width: 700px) {
+  .bus-detail-row { padding: 10px 12px; }
+}

@@ -1,0 +1,183 @@
+# Monitor Bus TJ — React (FE) + NestJS (BE) — v1.4.0
+
+Port halaman tunggal `mqtt-live-7b-browser.html` (v13.26) menjadi aplikasi
+terpisah: frontend React + Vite + TypeScript, backend NestJS + TypeScript.
+**File HTML lama tidak diubah** — proyek ini hidup berdampingan dengannya.
+
+## v1.2.0 — format inbound/outbound (27 Okt 2026)
+
+- Panel "Arah rute" saat chip rute dipilih (`frontend/src/components/RouteDirections.tsx`,
+  logika murni di `frontend/src/lib/routeDirections.ts`): inbound/outbound/
+  loop persis `GET /v1|v2/route/:id`, dengan urutan halte, gate per arah,
+  dan tipe halte/bus_stop per arah. Tipe diambil dari daftar halte rute,
+  BUKAN detail halte induk (detail induk pernah salah: Setiabudi
+  Integritas H00215P disebut bus_stop dengan G00298, padahal di rute 6
+  kedua arahnya halte, gate G00299/G00301).
+- Klasifikasi bus live ke satu arah dari urutan halte (prev→next
+  berurutan), lalu halte berikut saja, lalu trip_headsign — dengan
+  pemutus nama bila kode publik sama di dua arah (Denpasar Arah Timur/
+  Barat, sama-sama H00109S). Bila tidak bisa diputuskan, tampil
+  "tidak dapat dipastikan", bukan tebakan. API hanya memberi satu trip
+  per arah, jadi klasifikasi selalu dilabeli sumbernya.
+- Filter arah memakai headsign per arah; kartu/tabel menampilkan
+  "Inbound • … (trip_id) — dari urutan halte rute" bila terklasifikasi.
+- Contoh yang dikunci tes: 6B di Mampang = Inbound Ragunan via Semanggi
+  (6B-R07, G00271) vs Outbound Balai Kota via Semanggi (6B-R08, G00272),
+  BUKAN Galunggung (itu outbound rute 6, 6-R05, G00273).
+- Mode langsung untuk APK (`frontend/src/lib/tjDirect.ts`, build dengan
+  `VITE_DIRECT_MODE=1`): FE memanggil tijeapi langsung, token guest hanya
+  di memori app. CORS tijeapi = `*`, terverifikasi 27 Okt 2026.
+- APK Android: lihat `android/README.md` dan `android/build-apk.sh`
+  (tanpa Gradle, aapt2/d8/zipalign/apksigner; paket `com.busmonitor.tj`).
+- Tes: FE 68/68 (termasuk 11 tes routeDirections + 2 tes panel arah),
+  BE 13/13, build web bersih (chunk utama ~224 kB, mqtt ~345 kB lazy).
+
+Bahasa UI: Indonesia. Data live: MQTT Transjakarta lewat mqtt.js varian
+persis aplikasi (tanpa clientId, tanpa auth) dari browser pengguna.
+
+## Menjalankan
+
+```bash
+# Backend (port 3001)
+cd backend && npm install && npm run start:dev
+
+# Frontend (port 5173, proxy /api -> localhost:3001)
+cd frontend && npm install && npm run dev
+```
+
+Buka http://localhost:5173. Auto-connect live aktif kecuali `?noauto=1`
+(tombol "Hubungkan (persis aplikasi)" untuk memulai manual).
+
+Build produksi:
+
+```bash
+cd backend && npm run build && npm start
+cd frontend && npm run build && npm run preview
+```
+
+## Arsitektur
+
+- `frontend/src/lib/bus.ts` — seluruh logika murni port v13.26 (ETA,
+  filter, fuzzy, topik, merge pesan anti-kedip, store bus). Tanpa
+  dependensi React/DOM, diuji murni dengan Vitest.
+- `frontend/src/components/` — `BusTable`, `RefSearch` (debounce 6 detik),
+  `StopIcon` (SVG persis aplikasi), `stopIcons.ts` (string SVG dari F30173).
+- `frontend/src/App.tsx` — orkestrasi: MQTT (lazy import mqtt.js),
+  topik dinamis via BE, panel patokan, filter, Mode developer.
+- `backend/src/tj/` — `TjService` (proxy API TJ, token guest saja di
+  memori server, retry 401: login ulang guest + 1 retry), `TjController`
+  (`/api/health`, `/api/config`, `/api/seeds`, `/api/topics`,
+  `/api/stops`, `/api/routes/:id`), `topics.ts` (grid hardcode + topik rute).
+- `backend/src/data/seeds.json` + `frontend/src/data/seeds.ts` — 182 halte
+  seed + 61 rute, digenerasi dari SATU sumber (halaman kanonis v13.26)
+  lewat `scripts/extract-data.mjs`. Jangan edit tangan; regenerasi bila
+  halaman kanonis berubah: `node scripts/extract-data.mjs`.
+- FE **tidak pernah** memegang token TJ. Token guest hanya ada di memori
+  proses BE, tidak pernah di-log, tidak pernah ditulis ke file, tidak
+  pernah dikirim ke FE. Tanpa kredensial pribadi apa pun.
+
+## Perilaku yang diport (v13.26)
+
+- Panel patokan: dropdown fuzzy (ambang edit 1; kode halte substring saja,
+  tanpa fuzzy) + debounce 6 detik (timer tunggal berjangkar di ketikan
+  pertama; Enter langsung, Escape batal, blur batal + sembunyi 200 ms);
+  input eksak saja, kode tak dikenal → lookup server, selain itu kembali
+  ke patokan (tidak menebak); tombol halte sekitar (geolocation + radius
+  10), cari nama via server (limit 3), segarkan metadata patokan.
+- Tampilan default v1.1.0: daftar kartu dark (meniru kartu aplikasi TJ) —
+  pill rute + nomor bus, blok ETA di kanan (label sumber, "X min" besar,
+  jam kedatangan), chip arah, halte sebelum → berikut; opsi Daftar/Tabel
+  di atas daftar (pilihan tersimpan di localStorage `tjView`).
+- Tabel 11 kolom (opsi, bukan default), default tampil hanya Arah tujuan /
+  Halte saat ini / Estimasi ke patokan (fresh launch v13.22); semua kolom
+  bisa di-toggle, tersimpan di localStorage. Toggle kolom + Level luas
+  area + Level noise pindah ke Mode developer (v1.1.0); panel utama hanya
+  menampilkan filter arah.
+- ETA: urutan sudah-lewat → ETA server (`eta_by_parent_stop_id`, kunci =
+  kode publik H/B, bukan stop_id G) → ETA live → menjauh → perkiraan
+  kecepatan → perkiraan jadwal (hanya 7B). Floor; 0 → "Sekarang" tanpa
+  label; &lt;30 → "X min" + jam (suffix "min" + jam hanya bila pesan
+  membawa array `stops`); ≥30 → jam saja. Warna kolom ETA: segar
+  (≤15 detik) hijau, stale (&gt;15 detik) oranye. Setiap estimasi berlabel
+  sumber; nilai tak dikenal tampil "-", bukan tebakan.
+- Filter: rute patokan, chip rute, dropdown arah (segmen generik
+  disembunyikan saat filter arah aktif), noise 1/2/3 + grace 60 detik,
+  dedup `bus_body_no`, merge pesan parsial (pesan tanpa field tidak
+  menghapus nilai lama; map ETA baru mengganti map lama), cap 200,
+  bus sudah-lewat langsung gugur, urutan ETA menaik lalu jarak.
+- Koneksi: mqtt.js tanpa clientId (acak `mqttjs_`) tanpa auth ke
+  `wss://mqtt.tj.co.id:8084/mqtt`; reconnect manual backoff 1/2/5/10/30
+  detik; penolakan broker (rc=5) berhenti setelah 3x; banner "Tidak ada
+  koneksi" bila percobaan sudah dilakukan (I.5); render throttle 3 detik.
+- Topik dinamis via BE: `change_trip` radius 5 + `rute_code` bila rute
+  patokan diketahui, `change_loc` radius 5 bila belum (change_trip tanpa
+  rute_code terbukti 500); gagal/kosong → fallback topik rute → grid
+  hardcode (level area 1: 21, 2: 48, 3: 120 topik).
+- v13.26: badge bus pink (`livery.key === "bus_pink"`), banner pengalihan
+  + info rute per-chip dari `/v2/route` (hanya bila field non-empty;
+  warna saja → label faktual "Pengalihan rute &lt;chip&gt;"; 7B saat ini
+  kosong → tidak tampil), baris empty-state.
+- Yang SENGAJA tidak diport (diagnostik halaman lama, bukan perilaku
+  monitor): mode WebSocket manual, tombol clientId `id_` (selalu rc=5),
+  dan login akun perbandingan guest-vs-akun.
+
+## Desain (skill modern-web-design)
+
+Skill terinstal di `workspace/custom-skills/modern-web-design/`. Yang
+diterapkan — disesuaikan ke UI data real-time, tanpa 3D/animasi dekoratif:
+
+- Performance-first: mqtt.js lazy-loaded (chunk awal 213 kB, mqtt
+  345 kB hanya saat connect); transisi hanya warna/opacity; tanpa
+  animasi dekoratif; render tabel throttle 3 detik.
+- Bold minimalism: tipografi fluid `clamp()` (skala xs–xl dari skill),
+  whitespace lega, palet terbatas (biru TJ `#174CA1`, netral oklch, aksen
+  koral hemat); warna rute tetap dari API/pesan, bukan karangan.
+- Aksesibilitas: `focus-visible` 3px, skip link "Lewati ke tabel bus",
+  `aria-live`/`role="status"`/`role="alert"`, target sentuh ≥44px,
+  `prefers-reduced-motion` mematikan transisi.
+- Micro-interaction bermakna saja: hover chip/tombol, active scale 0.98,
+  warna kesegaran hijau/oranye.
+
+## Responsif (tergantung layar)
+
+Breakpoint sama di CSS (`index.css`) dan logika (`getBreakpoint`):
+mobile ≤700px, tablet ≤1024px, desktop selebihnya.
+
+- HP: panel menumpuk vertikal, tombol memenuhi lebar, segmen "Halte saat
+  ini" pecah 2 baris (`.cur-next` block, perilaku halaman lama),
+  tabel ringkas + scroll horizontal hanya jalan terakhir, dropdown maks
+  260px.
+- Tablet: padding mengecil, judul mengecil satu tingkat.
+- Desktop: kontainer maks 1280px, panel penuh.
+- Tes viewport ada di `TESTS.md` (unit `getBreakpoint` + tes komponen
+  + checklist manual yang harus dijalankan di browser sungguhan).
+
+## Uji live (WAJIB dari browser di luar VM)
+
+VM ini **tidak bisa** subscribe broker (egress memblokir port 8084 —
+terbukti berulang kali). Maka verifikasi live harus dari HP/browser
+pengguna di luar VM:
+
+1. Jalankan BE + FE (atau FE build statis + BE), buka halaman di browser
+   HP (coba WiFi dulu bila data seluler gagal handshake — operator
+   seluler pernah memblokir port 8084).
+2. Tekan "Hubungkan (persis aplikasi)" bila tidak auto-connect; tunggu
+   status "LIVE via mqtt.js — tersubscribe … topik".
+3. Periksa: tabel terisi bus live; ETA server tampil dengan label "ETA
+   server (dari pesan live)"; patokan Mampang Prapatan (H00123P) cocok;
+   banner/info chip 7B tetap kosong (sesuai API saat ini); badge pink
+   hanya bila ada bus `bus_pink`.
+4. Ganti patokan (ketik "patra", tunggu 6 detik, pilih Patra Kuningan),
+   ganti chip rute dan arah, ubah level noise/area, kecilkan layar ke
+   ≤700px (segmen pecah 2 baris, kolom prioritas tetap terbaca).
+
+## Sisa pekerjaan (Fase 2, jujur)
+
+- Uji live dari browser luar VM (di atas) — belum bisa dilakukan dari VM.
+- Checklist responsif manual di perangkat nyata (lihat TESTS.md).
+- Mode WebSocket manual + tombol diagnostik `id_` tidak diport (sengaja).
+- Sapu halte seluruh Jabodetabek masih berhenti di 138 halte (terpisah
+  dari proyek ini); seed 182 saat ini hanya melengkapi area
+  Lotte/Kuningan/Satrio + seed awal.
+- Bila halaman kanonis berubah, regenerasi seed (`scripts/extract-data.mjs`)
+  dan jalankan ulang seluruh suite.

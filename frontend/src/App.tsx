@@ -1,0 +1,1523 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { MqttClient } from "mqtt";
+import { SEED_STOPS, ROUTE_INFO } from "./data/seeds";
+import type { SeedStop } from "./data/seeds";
+import {
+  BusStore,
+  COLUMNS,
+  DEFAULT_HIDDEN_COLS,
+  DEFAULT_REF_STOP,
+  buildRouteTopics,
+  buildTopics,
+  dirMatchesFilter,
+  directionOptions,
+  liveProvenRoutes,
+  mergeStopsIntoList,
+  normalizeV2Stop,
+  reconnectDelayMs,
+  routeBannerFromData,
+  routeInfoFromData,
+  terminiForRoute,
+  type AreaLevel,
+  type BusRecord,
+  type NoiseLevel,
+  type StopRef,
+} from "./lib/bus";
+import { DIRECT_MODE, api, stopsFromResponse } from "./lib/api";
+import {
+  classifyBusDirection,
+  confidenceLabel,
+  directionLabelForBus,
+  parseRouteDetail,
+  type RouteDetail,
+} from "./lib/routeDirections";
+import { geoChips, geoDirectionForBus } from "./lib/geoDirection";
+import { isViaFilter, passesViaStop, viaCodeOf, viaLabel, viaShortcutsFor } from "./lib/viaDirection";
+import { sortRouteRows } from "./lib/routeMode";
+import { routeDisplay, routesFromApi, routesFromSeed, type RouteSearchItem } from "./lib/routes";
+import { useViewport } from "./lib/useViewport";
+import { BusList } from "./components/BusCard";
+import { BusTable } from "./components/BusTable";
+import { BusDetail } from "./components/BusDetail";
+import { RouteDirectionsPanel } from "./components/RouteDirections";
+import { RefSearch } from "./components/RefSearch";
+import { RouteSearch } from "./components/RouteSearch";
+import { SearchCarousel } from "./components/SearchCarousel";
+
+
+function loadNum(key: string, fallback: number, min: number, max: number): number {
+  try {
+    const v = parseInt(localStorage.getItem(key) || "", 10);
+    return v >= min && v <= max ? v : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function loadHiddenCols(): Set<number> {
+  try {
+    const raw = localStorage.getItem("tjHiddenCols");
+    if (raw === null) return new Set(DEFAULT_HIDDEN_COLS);
+    const arr = JSON.parse(raw);
+    if (Array.isArray(arr)) return new Set(arr.filter((i: number) => i >= 1 && i <= COLUMNS.length));
+  } catch {
+    /* abaikan */
+  }
+  return new Set(DEFAULT_HIDDEN_COLS);
+}
+
+interface RoutePanel {
+  chip: string;
+  banner: { text: string; bg: string; fg: string } | null;
+  info: string | null;
+}
+
+export function App() {
+  const [stopList, setStopList] = useState<SeedStop[]>(SEED_STOPS);
+  const [refStop, setRefStop] = useState<StopRef>({ ...DEFAULT_REF_STOP });
+  const [filterRoute, setFilterRoute] = useState("ALL");
+  const [filterDir, setFilterDir] = useState("ALL");
+  // v1.2.8 — filter geografis "Arah jalan", lapis kedua di atas filter
+  // tujuan. Nilai = label mata angin (mis. "Selatan"), atau "ALL".
+  const [filterGeo, setFilterGeo] = useState("ALL");
+  const [noiseLevel, setNoiseLevel] = useState<NoiseLevel>(() => loadNum("tjNoiseLevel", 1, 1, 3) as NoiseLevel);
+  const [areaLevel, setAreaLevel] = useState<AreaLevel>(() => loadNum("tjAreaLevel", 2, 1, 3) as AreaLevel);
+  const [hiddenCols, setHiddenCols] = useState<Set<number>>(loadHiddenCols);
+  const [devMode, setDevMode] = useState(false);
+  // Tampilan default: daftar kartu (dark). Opsi tabel tetap tersedia.
+  const [view, setView] = useState<"list" | "table">(() => {
+    try {
+      return localStorage.getItem("tjView") === "table" ? "table" : "list";
+    } catch {
+      return "list";
+    }
+  });
+  const changeView = (v: "list" | "table") => {
+    setView(v);
+    try {
+      localStorage.setItem("tjView", v);
+    } catch {
+      /* abaikan */
+    }
+  };
+  // v1.2.19 — lipatan filter (permintaan Abdul 20:29 WIB, screenshot
+  // tombol "Cari halte di sekitar saya" s/d dropdown "Arah"): seluruh
+  // blok filter di bawah input Halte bisa disembunyikan/ditampilkan
+  // dengan satu tombol panah.
+  // v1.2.20 — revisi Abdul 20:32 WIB ("cukup arrow aja dengan default
+  // sembunyi"): tombolnya HANYA panah (▾ terlipat / ▴ terbuka, tanpa
+  // kata "Filter" dan tanpa ringkasan filter aktif), dan DEFAULTNYA
+  // TERSEMBUNYI. Pilihan tersimpan di tjFiltersOpen: hanya nilai "1"
+  // yang membuka (pilihan eksplisit pengguna), sisanya — termasuk
+  // instalasi baru — terlipat. Input Halte sendiri TIDAK ikut
+  // terlipat (tetap terlihat di atas tombol lipatan).
+  const [filtersOpen, setFiltersOpen] = useState(() => {
+    try {
+      return localStorage.getItem("tjFiltersOpen") === "1";
+    } catch {
+      return false;
+    }
+  });
+  // v1.3.1 — kontainer info koneksi (perintah Abdul 20:57 WIB,
+  // screenshot banner "Tidak ada koneksi" + lingkaran kuning di
+  // samping "Mampang Prapatan"): kontainer di bawah judul daftar,
+  // DEFAULT TERSEMBUNYI, dibuka/ditutup dengan mengklik lingkaran
+  // sinyal di samping judul (hijau = tersambung live, kuning =
+  // tidak tersambung). Pilihan buka/tutup tersimpan di
+  // tjConnInfoOpen. Banner lama di atas daftar bus DIHAPUS — info
+  // yang sama kini hanya ada di kontainer ini, supaya tidak lagi
+  // memakan tempat di atas daftar saat putus.
+  const [connInfoOpen, setConnInfoOpen] = useState(() => {
+    try {
+      return localStorage.getItem("tjConnInfoOpen") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toggleConnInfo = () => {
+    setConnInfoOpen((v) => {
+      try {
+        localStorage.setItem("tjConnInfoOpen", v ? "0" : "1");
+      } catch {
+        /* abaikan */
+      }
+      return !v;
+    });
+  };
+  const toggleFilters = () => {
+    setFiltersOpen((v) => {
+      try {
+        localStorage.setItem("tjFiltersOpen", v ? "0" : "1");
+      } catch {
+        /* abaikan */
+      }
+      return !v;
+    });
+  };
+  // v1.3.0 — mode rute: kartu pencarian aktif (0 = Halte, 1 = Rute)
+  // dan rute terpilih. Kartu default Halte (perilaku lama); rute
+  // terpilih tersimpan di tjSelectedRoute supaya kembali ke kartu Rute
+  // tidak perlu mencari ulang. Mode daftar = rute bila kartu Rute
+  // aktif; bila kartu Rute aktif tapi belum ada rute terpilih, daftar
+  // KOSONG + pesan "pilih rute dulu" (keputusan Abdul 20:47 WIB).
+  const [cardIndex, setCardIndex] = useState(0);
+  const [selectedRouteCode, setSelectedRouteCode] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem("tjSelectedRoute") || null;
+    } catch {
+      return null;
+    }
+  });
+  const [routeList, setRouteList] = useState<RouteSearchItem[]>(() => routesFromSeed(ROUTE_INFO));
+  const [routeListSource, setRouteListSource] = useState<"api" | "seed" | "loading">("loading");
+  const [selectedRouteDetail, setSelectedRouteDetail] = useState<RouteDetail | null>(null);
+  const isRouteMode = cardIndex === 1;
+  const selectedRoute: RouteSearchItem | null = selectedRouteCode
+    ? routeList.find((r) => r.id === selectedRouteCode) || null
+    : null;
+  const [logLines, setLogLines] = useState<string[]>([]);
+  const [connStatus, setConnStatus] = useState("Belum terhubung.");
+  const [connected, setConnected] = useState(false);
+  const [connBanner, setConnBanner] = useState(false);
+  const [topicsInfo, setTopicsInfo] = useState({ count: buildTopics(2).length, source: "hardcode" });
+  const [routePanel, setRoutePanel] = useState<RoutePanel | null>(null);
+  // Detail inbound/outbound rute yang sedang difilter (v1.2.0). Null bila
+  // tidak ada rute terpilih, fetch gagal, atau respons tidak bisa diparsing
+  // — dalam semua kasus itu UI jatuh kembali ke perilaku lama (termini).
+  const [routeDetail, setRouteDetail] = useState<RouteDetail | null>(null);
+  // v1.2.10 — detail rute SEMUA rute patokan, dimuat di latar belakang
+  // saat patokan berubah, supaya klasifikasi geografis (dan segmen
+  // lewat patokan) berlaku untuk semua rute, bukan cuma rute terpilih.
+  // Gagal fetch satu rute tidak menggagalkan yang lain; detail yang
+  // sudah ada dipakai, yang belum ada jatuh ke lapis seed/bearing.
+  const [routeDetailsById, setRouteDetailsById] = useState<Record<string, RouteDetail>>({});
+  // v1.2.14 — input pencarian server di panel Mode developer (pengganti
+  // tombol "Cari nama via server" yang dipindah dari panel utama).
+  const [devServerQuery, setDevServerQuery] = useState("");
+  const [actionStat, setActionStat] = useState("");
+  const [serverSearching, setServerSearching] = useState(false);
+  const [tick, setTick] = useState(0);
+  const breakpoint = useViewport();
+
+  const storeRef = useRef(new BusStore());
+  const clientRef = useRef<MqttClient | null>(null);
+  const topicsRef = useRef<string[]>(buildTopics(2));
+  const topicsSourceRef = useRef("hardcode");
+  const brokerRef = useRef("wss://mqtt.tj.co.id:8084/mqtt");
+  const connAttemptedRef = useRef(false);
+  const authFailsRef = useRef(0);
+  const reconnectAttemptsRef = useRef(0);
+  const reconnectTimerRef = useRef<number | null>(null);
+  const endedRef = useRef(false);
+  const authStoppedRef = useRef(false);
+  const refStopRef = useRef(refStop);
+  refStopRef.current = refStop;
+  const areaLevelRef = useRef(areaLevel);
+  areaLevelRef.current = areaLevel;
+  const stopListRef = useRef(stopList);
+  stopListRef.current = stopList;
+
+  const elog = useCallback((msg: string) => {
+    setLogLines((prev) => [...prev.slice(-299), `${new Date().toLocaleTimeString("id-ID")} ${msg}`]);
+  }, []);
+
+  const applyTopics = useCallback(
+    (topics: string[], source: string) => {
+      const oldTopics = topicsRef.current;
+      topicsRef.current = topics;
+      topicsSourceRef.current = source;
+      setTopicsInfo({ count: topics.length, source });
+      const client = clientRef.current;
+      if (client && (client as unknown as { connected: boolean }).connected) {
+        const removed = oldTopics.filter((x) => topics.indexOf(x) === -1);
+        try {
+          if (removed.length) client.unsubscribe(removed);
+          // v1.3.0 — topik kosong (mode rute tanpa rute terpilih):
+          // cukup unsubscribe semua, jangan subscribe array kosong
+          // (mqtt.js bisa menolaknya); daftar kosong sampai rute dipilih.
+          if (topics.length) {
+            client.subscribe(topics, { qos: 0 }, (err) => {
+              elog(err ? "topik: subscribe ulang gagal " + err.message : "topik: subscribe ulang OK, " + topics.length + " topik");
+            });
+          } else {
+            elog("topik: semua topik di-unsubscribe, menunggu rute dipilih.");
+          }
+        } catch (e) {
+          elog("topik: subscribe ulang ERROR " + (e as Error).message);
+        }
+      } else {
+        elog("topik: " + topics.length + " topik (" + source + ") berlaku saat menghubungkan berikutnya.");
+      }
+    },
+    [elog],
+  );
+
+  const fetchDynamicTopics = useCallback(
+    async (ref: StopRef) => {
+      if (ref.lat === undefined || ref.lon === undefined) {
+        elog("topik dinamis: tidak dipakai — koordinat patokan belum diketahui, pakai topik hardcode.");
+        return;
+      }
+      try {
+        const res = await api.topics({
+          latitude: ref.lat,
+          longitude: ref.lon,
+          routes: ref.routes && ref.routes.length ? ref.routes : undefined,
+          areaLevel: areaLevelRef.current,
+        });
+        applyTopics(res.topics, res.source);
+        elog(
+          `topik dinamis: OK, ${res.topics.length} topik (sumber: ${res.source}) untuk ${ref.name} (${ref.code}).`,
+        );
+      } catch (e) {
+        // Fallback persis halaman (I.3): topik rute bila rute diketahui, else hardcode.
+        if (ref.routes && ref.routes.length) {
+          const t = ref.routes.map((r) => "/mobile_armada/+/" + r + "/#").filter((v, i, a) => a.indexOf(v) === i);
+          applyTopics(t, "route-fallback");
+        } else {
+          applyTopics(buildTopics(areaLevelRef.current), "hardcode");
+        }
+        elog("topik dinamis: gagal (" + (e as Error).message + ") — fallback dipakai.");
+      }
+    },
+    [applyTopics, elog],
+  );
+
+  // mqtt.js dimuat malas (dynamic import) supaya bundle awal tetap kecil:
+  // pustaka MQTT hanya diunduh saat pengguna benar-benar menghubungkan live.
+  const startMqtt = useCallback(async () => {
+    let mqttLib: typeof import("mqtt").default;
+    try {
+      mqttLib = (await import("mqtt")).default;
+    } catch (e) {
+      setConnStatus("Gagal memuat pustaka mqtt.js: " + (e as Error).message);
+      elog("mqtt.js: gagal load: " + (e as Error).message);
+      return;
+    }
+    const prev = clientRef.current;
+    if (prev) {
+      try {
+        prev.end(true);
+      } catch {
+        /* abaikan */
+      }
+    }
+    if (reconnectTimerRef.current) {
+      window.clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
+    endedRef.current = false;
+    authStoppedRef.current = false;
+    connAttemptedRef.current = true;
+    setConnStatus("Menghubungkan ke " + brokerRef.current + " ... (persis aplikasi: mqtt.js tanpa clientId, tanpa auth)");
+    elog("mqtt.js: connect (tanpa clientId = persis aplikasi: mqtt.js akan pakai mqttjs_ acak)");
+    const client = mqttLib.connect(brokerRef.current, { clean: true, keepalive: 30, reconnectPeriod: 0 });
+    clientRef.current = client;
+    // Penjaga identitas klien: startMqtt mengakhiri klien lama sebelum membuat
+    // yang baru, tapi event 'close' klien lama bisa datang belakangan (setelah
+    // clientRef menunjuk klien baru). Tanpa penjaga ini, close telat itu
+    // disangka putus baru dan menjadwalkan reconnect lagi — flap tiap 1 detik
+    // yang membunuh klien sehat berulang-ulang. Berlaku untuk semua handler
+    // per-klien di bawah.
+    client.on("connect", () => {
+      if (clientRef.current !== client) return;
+      reconnectAttemptsRef.current = 0;
+      authFailsRef.current = 0;
+      setConnected(true);
+      setConnBanner(false);
+      setConnStatus("LIVE via mqtt.js — tersubscribe " + topicsRef.current.length + " topik, menunggu posisi bus ...");
+      elog("mqtt.js: CONNECTED");
+      client.subscribe(topicsRef.current, { qos: 0 }, (err) => {
+        elog(err ? "mqtt.js: subscribe gagal " + err.message : "mqtt.js: SUBSCRIBED " + topicsRef.current.length + " topik");
+      });
+    });
+    client.on("message", (_topic, payload) => {
+      if (clientRef.current !== client) return;
+      storeRef.current.addPayload(payload.toString(), Date.now());
+    });
+    client.on("error", (e) => {
+      if (clientRef.current !== client) return;
+      const msg = e && (e as Error).message ? (e as Error).message : String(e);
+      elog("mqtt.js: ERROR " + msg);
+      // rc=5 = penolakan broker (varian clientId salah), bukan putus jaringan:
+      // beri 3 kesempatan, lalu berhenti total (persis halaman).
+      if (/not authorized|return code 5|rc.?5/i.test(msg)) {
+        authFailsRef.current++;
+        if (authFailsRef.current >= 3) {
+          authStoppedRef.current = true;
+          setConnected(false);
+          setConnBanner(true);
+          setConnStatus("mqtt.js ditolak broker 3x (not authorized) — reconnect dihentikan. Tekan Hubungkan untuk mencoba lagi.");
+          try {
+            client.end(true);
+          } catch {
+            /* abaikan */
+          }
+        }
+      }
+    });
+    client.on("close", () => {
+      if (clientRef.current !== client) return;
+      setConnected(false);
+      if (endedRef.current || authStoppedRef.current) return;
+      // v13.26 (I.5): banner boleh tampil bila percobaan koneksi sudah dilakukan.
+      if (connAttemptedRef.current) setConnBanner(true);
+      setConnStatus("Koneksi MQTT terputus — mencoba lagi ...");
+      reconnectAttemptsRef.current++;
+      const delay = reconnectDelayMs(reconnectAttemptsRef.current);
+      elog(`mqtt.js: close, reconnect dalam ${delay} ms (percobaan ${reconnectAttemptsRef.current})`);
+      reconnectTimerRef.current = window.setTimeout(() => {
+        if (!endedRef.current && !authStoppedRef.current) startMqtt();
+      }, delay);
+    });
+  }, [elog]);
+
+  const stopMqtt = useCallback(() => {
+    endedRef.current = true;
+    if (reconnectTimerRef.current) {
+      window.clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
+    if (clientRef.current) {
+      try {
+        clientRef.current.end(true);
+      } catch {
+        /* abaikan */
+      }
+      clientRef.current = null;
+    }
+    setConnected(false);
+    setConnStatus("Diputuskan.");
+  }, []);
+
+  // Auto-launch persis aplikasi, kecuali ?noauto=1.
+  useEffect(() => {
+    const noauto = new URLSearchParams(window.location.search).get("noauto") === "1";
+    api
+      .config()
+      .then((cfg) => {
+        brokerRef.current = cfg.broker;
+        elog("broker: " + cfg.broker + " (sumber: " + cfg.source + ")");
+      })
+      .catch((e) => elog("config broker gagal, pakai default: " + (e as Error).message))
+      .finally(() => {
+        void fetchDynamicTopics(refStopRef.current);
+        if (!noauto) startMqtt();
+        else setConnStatus("Auto-connect dimatikan (?noauto=1). Tekan Hubungkan untuk live.");
+      });
+    const interval = window.setInterval(() => setTick((t) => t + 1), 3000);
+    return () => {
+      window.clearInterval(interval);
+      endedRef.current = true;
+      if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
+      if (clientRef.current) {
+        try {
+          clientRef.current.end(true);
+        } catch {
+          /* abaikan */
+        }
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const setRef = useCallback(
+    (stop: SeedStop) => {
+      const next: StopRef = {
+        code: stop.code,
+        name: stop.name,
+        lat: stop.lat,
+        lon: stop.lon,
+        routes: stop.routes ? [...stop.routes] : undefined,
+        type: stop.type,
+        internalId: (stop as SeedStop & { internalId?: string }).internalId,
+      };
+      setRefStop(next);
+      setFilterRoute("ALL");
+      setFilterDir("ALL");
+      setRoutePanel(null);
+      setRouteDetail(null);
+      void fetchDynamicTopics(next);
+    },
+    [fetchDynamicTopics],
+  );
+
+  const resolveRefStopAsync = useCallback(
+    async (code: string) => {
+      try {
+        const data = await api.stop(code);
+        const st = normalizeV2Stop(data);
+        if (!st) return false;
+        const internalId =
+          (data as Record<string, unknown>).stop_id !== undefined &&
+          String((data as Record<string, unknown>).stop_id).startsWith("G")
+            ? String((data as Record<string, unknown>).stop_id)
+            : undefined;
+        setRefStop((prev) => {
+          if (prev.code.toUpperCase() !== code.toUpperCase()) return prev;
+          return {
+            ...prev,
+            lat: st.lat !== undefined ? Number(st.lat) : prev.lat,
+            lon: st.lon !== undefined ? Number(st.lon) : prev.lon,
+            routes: st.routes || prev.routes,
+            type: st.type || prev.type,
+            internalId: internalId || prev.internalId,
+          };
+        });
+        return true;
+      } catch (e) {
+        elog("resolve patokan gagal: " + (e as Error).message);
+        return false;
+      }
+    },
+    [elog],
+  );
+
+  // Bila patokan terpilih belum punya koordinat/rute, lengkapi dari server.
+  useEffect(() => {
+    if (refStop.lat === undefined || !refStop.routes) {
+      void resolveRefStopAsync(refStop.code);
+    }
+  }, [refStop.code, refStop.lat, refStop.routes, resolveRefStopAsync]);
+
+  // v1.3.0 — muat daftar rute di latar belakang saat aplikasi dibuka
+  // (bukan saat kartu Rute dibuka, supaya saat pengguna menggeser ke
+  // kartu Rute daftarnya sudah siap). Sumber utama API 237 rute;
+  // gagal/kosong -> seed 61 rute + catatan di kartu Rute.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const data = await api.routes();
+        const list = routesFromApi(data);
+        if (!cancelled && list.length) {
+          setRouteList(list);
+          setRouteListSource("api");
+          elog(`daftar rute: OK, ${list.length} rute dari API.`);
+          return;
+        }
+        throw new Error("daftar rute API kosong");
+      } catch (e) {
+        if (!cancelled) {
+          setRouteList(routesFromSeed(ROUTE_INFO));
+          setRouteListSource("seed");
+          elog("daftar rute: API gagal, pakai seed (" + (e as Error).message + ").");
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // v1.3.0 — pindah mode (kartu Halte <-> Rute) dan ganti rute:
+  // kosongkan store + ganti topik subscribe (applyTopics sudah
+  // menangani unsubscribe topik lama + subscribe topik baru bila klien
+  // sudah terhubung). Ref pertama dilewati: topik awal sudah diatur
+  // efek auto-launch (mode halte).
+  const cardInitRef = useRef(false);
+  useEffect(() => {
+    if (!cardInitRef.current) {
+      cardInitRef.current = true;
+      return;
+    }
+    if (isRouteMode) {
+      storeRef.current.clear();
+      if (selectedRouteCode) {
+        applyTopics(buildRouteTopics([selectedRouteCode]), "route");
+        elog(`mode rute: topik rute ${selectedRouteCode}, store dikosongkan.`);
+      } else {
+        applyTopics([], "route");
+        elog("mode rute: belum ada rute terpilih, daftar kosong.");
+      }
+      setFilterDir("ALL");
+      setFilterGeo("ALL");
+    } else {
+      storeRef.current.clear();
+      void fetchDynamicTopics(refStopRef.current);
+      elog("mode halte: kembali ke topik patokan, store dikosongkan.");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cardIndex]);
+
+  // v1.3.0 — rute terpilih berubah (di mode rute): ganti topik,
+  // kosongkan store, muat detail rute untuk klasifikasi arah +
+  // urutan sepanjang rute, simpan pilihan.
+  useEffect(() => {
+    if (!isRouteMode || !selectedRouteCode) return;
+    storeRef.current.clear();
+    applyTopics(buildRouteTopics([selectedRouteCode]), "route");
+    setFilterDir("ALL");
+    try {
+      localStorage.setItem("tjSelectedRoute", selectedRouteCode);
+    } catch {
+      /* abaikan */
+    }
+    (async () => {
+      try {
+        const data = await api.route(selectedRouteCode);
+        const d = parseRouteDetail(data);
+        setSelectedRouteDetail(d);
+      } catch {
+        setSelectedRouteDetail(null);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedRouteCode, isRouteMode]);
+
+  const selectRoute = useCallback((r: RouteSearchItem) => {
+    setSelectedRouteCode(r.id);
+  }, []);
+
+  const lookupCode = useCallback(
+    async (code: string): Promise<SeedStop | null> => {
+      try {
+        const data = await api.stop(code);
+        const st = normalizeV2Stop(data);
+        if (!st) return null;
+        const existing = stopListRef.current.find((x) => x.code.toUpperCase() === st.code);
+        if (existing) return existing;
+        const { list } = mergeStopsIntoList(stopListRef.current, [data]);
+        setStopList(list);
+        return st;
+      } catch (e) {
+        elog("lookup kode " + code + " gagal: " + (e as Error).message);
+        return null;
+      }
+    },
+    [elog],
+  );
+
+  const serverSearch = useCallback(
+    async (query: string): Promise<SeedStop[]> => {
+      setServerSearching(true);
+      try {
+        if (refStopRef.current.lat === undefined || refStopRef.current.lon === undefined) {
+          setActionStat("Cari nama via server perlu koordinat patokan.");
+          return [];
+        }
+        const data = await api.searchStops(query, refStopRef.current.lat, refStopRef.current.lon, 3);
+        const raw = stopsFromResponse(data);
+        const normalized = raw.map((r) => normalizeV2Stop(r)).filter((s): s is SeedStop => s !== null);
+        const { list, added } = mergeStopsIntoList(stopListRef.current, raw);
+        setStopList(list);
+        setActionStat(`Cari nama via server: ${normalized.length} hasil, ${added} halte baru ditambahkan.`);
+        return normalized;
+      } catch (e) {
+        setActionStat("Cari nama via server gagal: " + (e as Error).message);
+        return [];
+      } finally {
+        setServerSearching(false);
+      }
+    },
+    [],
+  );
+
+  const nearbyStops = useCallback(() => {
+    if (!navigator.geolocation) {
+      setActionStat("Geolocation tidak didukung browser ini.");
+      return;
+    }
+    setActionStat("Mencari lokasi ...");
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const data = await api.nearby(pos.coords.latitude, pos.coords.longitude, 10);
+          const raw = stopsFromResponse(data);
+          const { list, added } = mergeStopsIntoList(stopListRef.current, raw);
+          setStopList(list);
+          setActionStat(`Halte di sekitar saya: ${raw.length} hasil, ${added} halte baru ditambahkan (seed tidak ditimpa).`);
+        } catch (e) {
+          setActionStat("Halte di sekitar saya gagal: " + (e as Error).message);
+        }
+      },
+      (err) => {
+        const msg =
+          err.code === 1
+            ? "Izin lokasi ditolak."
+            : err.code === 2
+              ? "Posisi tidak tersedia."
+              : err.code === 3
+                ? "Timeout lokasi (10 detik)."
+                : "Geolocation gagal.";
+        setActionStat(msg);
+      },
+      { timeout: 10000 },
+    );
+  }, []);
+
+  const refreshRefMetadata = useCallback(async () => {
+    const ok = await resolveRefStopAsync(refStopRef.current.code);
+    setActionStat(ok ? "Metadata patokan disegarkan." : "Metadata patokan gagal disegarkan. Lihat Mode developer.");
+  }, [resolveRefStopAsync]);
+
+  const onChip = useCallback(
+    async (value: string) => {
+      setFilterRoute(value);
+      if (value === "ALL") {
+        setRoutePanel(null);
+        setRouteDetail(null);
+        return;
+      }
+      try {
+        const data = await api.route(value);
+        const routeObj = ((data as Record<string, unknown>).data as Record<string, unknown>) || data;
+        const banner = routeBannerFromData(routeObj, value);
+        const info = routeInfoFromData(routeObj);
+        setRoutePanel(banner || info ? { chip: value, banner, info } : null);
+        // Detail inbound/outbound dari respons rute yang SAMA (tidak ada
+        // fetch tambahan): bila parsing gagal, panel arah hilang saja,
+        // panel banner/info di atas tetap tampil — tidak ada regresi.
+        setRouteDetail(parseRouteDetail(data));
+      } catch (e) {
+        elog("panel rute " + value + " gagal: " + (e as Error).message);
+        setRouteDetail(null);
+      }
+    },
+    [elog],
+  );
+
+  // v1.2.10 — muat detail semua rute patokan di latar belakang.
+  // Generasi (gen) membuang hasil fetch patokan lama bila patokan
+  // sudah diganti di tengah jalan. Cap 20 rute: patokan dengan rute
+  // lebih dari itu tetap jalan, cuma 20 pertama yang dimuat dulu.
+  useEffect(() => {
+    const routes = (refStop.routes || []).slice(0, 20);
+    if (!routes.length) return;
+    let cancelled = false;
+    setRouteDetailsById({});
+    (async () => {
+      for (const r of routes) {
+        if (cancelled) return;
+        try {
+          const data = await api.route(r);
+          const d = parseRouteDetail(data);
+          if (!cancelled && d) setRouteDetailsById((prev) => (prev[r] ? prev : { ...prev, [r]: d }));
+        } catch {
+          /* satu rute gagal: lanjut ke rute lain, fallback seed/bearing */
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [refStop.code, refStop.routes]);
+
+  // Bila detail rute terpilih sudah dimuat, opsi arah = headsign per arah
+  // (Inbound/Outbound/Loop), bukan termini "A - B" dari ROUTE_INFO.
+  // Bila belum dimuat, jatuh kembali ke termini lama.
+  // v1.2.15 — ditambah opsi via pribadi Abdul di AKHIR daftar, dengan
+  // nilai internal "VIA:<kode>" (bukan headsign/termini), supaya tidak
+  // tertukar dengan filter tujuan: "VIA:H00154P" tampil sebagai
+  // "Arah Patra Kuningan" di Mampang, "VIA:H00123P" tampil sebagai
+  // "Arah Mampang Prapatan" di Patra. Opsi via selalu ada untuk
+  // patokan itu, baik rute "Semua" maupun rute tertentu.
+  const dirs = useMemo(() => {
+    // v1.3.0 mode rute: opsi arah = headsign rute terpilih saja
+    // (dari detail rute bila sudah dimuat, else termini nama panjang
+    // rute itu). TANPA opsi via patokan — via hanya berlaku di mode
+    // halte (keputusan filter mode rute: hanya Arah, lihat §4 riset).
+    if (isRouteMode) {
+      if (selectedRouteDetail) return selectedRouteDetail.directions.map((d) => d.headsign);
+      if (selectedRoute) return terminiForRoute(selectedRoute.id, ROUTE_INFO);
+      return [];
+    }
+    const base =
+      routeDetail && filterRoute === routeDetail.id
+        ? routeDetail.directions.map((d) => d.headsign)
+        : directionOptions(refStop.routes, filterRoute, ROUTE_INFO);
+    const via = viaShortcutsFor(refStop.code).map((v) => `VIA:${v.code}`);
+    return [...base, ...via];
+  }, [refStop.routes, refStop.code, filterRoute, routeDetail, isRouteMode, selectedRoute, selectedRouteDetail]);
+  useEffect(() => {
+    if (filterDir !== "ALL" && !dirs.includes(filterDir)) setFilterDir("ALL");
+  }, [dirs, filterDir]);
+  // v1.3.3 — rute patokan efektif = seed + rute yang TERBUKTI live
+  // lewat patokan (liveProvenRoutes). Tanpa ini, bus rute baru yang
+  // belum ada di seed hilang diam-diam dari daftar mode Halte, karena
+  // store.visible menyaring berdasarkan refStop.routes (seed).
+  // Memo ini bergantung pada tick (tiap pesan live menaikkan tick),
+  // supaya chip rute live muncul begitu bus pertamanya terbukti.
+  const patokanRoutesInfo = useMemo(() => {
+    const seed = refStop.routes || [];
+    const liveOnly = liveProvenRoutes(storeRef.current.buses.values(), refStop).filter((r) => !seed.includes(r));
+    return { all: [...seed, ...liveOnly], liveOnly };
+  }, [refStop, tick]);
+  useEffect(() => {
+    if (filterRoute !== "ALL" && !patokanRoutesInfo.all.includes(filterRoute)) setFilterRoute("ALL");
+  }, [filterRoute, patokanRoutesInfo]);
+
+  const now = Date.now();
+  void tick;
+  // Filter arah dengan detail rute: store.visible dipanggil dengan
+  // filterDir="ALL" supaya bus yang arahnya hanya terbukti dari urutan
+  // halte (bukan dari label tujuan) tidak gugur oleh pencocokan label
+  // lama, lalu disaring di sini oleh klasifikasi arah + fallback label.
+  const { rows, emptyState, geoChipList, geoHiddenUnknown, geoLoading, viaHiddenUnknown } = useMemo(() => {
+    // v1.3.0 mode rute: JANGAN pakai store.visible (itu patokan-sentris:
+    // ETA ke patokan, jarak ke patokan, noise menuju patokan). Daftar =
+    // bus store yang rutenya = rute terpilih, disaring arah bila ada,
+    // diurutkan sepanjang rute. Tanpa rute terpilih -> daftar kosong
+    // (App menampilkan pesan "pilih rute dulu", bukan "belum ada bus").
+    if (isRouteMode) {
+      if (!selectedRouteCode) {
+        return { rows: [], emptyState: false, geoChipList: [], geoHiddenUnknown: 0, geoLoading: false, viaHiddenUnknown: 0 };
+      }
+      let rbase = [...storeRef.current.buses.values()].filter((b) => b.route === selectedRouteCode);
+      if (filterDir !== "ALL") {
+        rbase = rbase.filter((b) => {
+          if (selectedRouteDetail) {
+            const c = classifyBusDirection(b, selectedRouteDetail);
+            if (c.direction && c.direction.headsign === filterDir) return true;
+          }
+          return dirMatchesFilter(b, filterDir);
+        });
+      }
+      return {
+        rows: sortRouteRows(rbase, selectedRouteDetail),
+        emptyState: rbase.length === 0 && storeRef.current.buses.size > 0,
+        geoChipList: [],
+        geoHiddenUnknown: 0,
+        geoLoading: false,
+        viaHiddenUnknown: 0,
+      };
+    }
+    // v1.2.15 — filter via: JANGAN diteruskan ke store.visible sebagai
+    // filter tujuan (label tujuan bus tidak akan pernah cocok dengan
+    // "VIA:..." dan semua bus akan hilang). Teruskan "ALL", lalu
+    // saring di sini dengan passesViaStop.
+    const isVia = isViaFilter(filterDir);
+    // v1.3.3 — visible() disaring dengan rute patokan EFEKTIF (seed +
+    // rute terbukti live), bukan seed saja: ref yang sama persis
+    // (kode/koordinat), hanya daftar rutenya yang diperluas, jadi
+    // ETA/jarak/noise tidak berubah, yang berubah hanya bus rute
+    // baru yang terbukti lewat patokan tidak lagi hilang.
+    const visRef = { ...refStop, routes: patokanRoutesInfo.all };
+    const vis = storeRef.current.visible(
+      visRef,
+      { refRouteFilterOn: true, filterRoute, filterDir: routeDetail || isVia ? "ALL" : filterDir, noiseLevel },
+      now,
+    );
+    let base = vis.rows;
+    let viaHidden = 0;
+    if (isVia) {
+      const viaCode = viaCodeOf(filterDir);
+      base = base.filter((b) => {
+        const d = routeDetailsById[b.route] || (routeDetail && routeDetail.id === b.route ? routeDetail : null);
+        // Bus tanpa detail rute: tidak ditebak masuk, tapi dihitung
+        // supaya App bisa menampilkan catatannya (bukan hilang diam).
+        if (!d) {
+          viaHidden += 1;
+          return false;
+        }
+        const ok = passesViaStop(b, d, refStop.code, viaCode);
+        if (!ok) {
+          // Bedakan "terbukti tidak lewat via" vs "klasifikasi gagal":
+          // passesViaStop false untuk keduanya, tapi bila klasifikasi
+          // arah bus itu gagal (direction null), hitung sebagai belum
+          // bisa dipastikan, bukan sebagai terbukti salah arah.
+          if (!classifyBusDirection(b, d).direction) viaHidden += 1;
+        }
+        return ok;
+      });
+    } else if (routeDetail && filterDir !== "ALL") {
+      base = base.filter((b) => {
+        if (b.route !== routeDetail.id) return dirMatchesFilter(b, filterDir);
+        const c = classifyBusDirection(b, routeDetail);
+        if (c.direction && c.direction.headsign === filterDir) return true;
+        return dirMatchesFilter(b, filterDir);
+      });
+    }
+    // v1.2.11 — chip geografis dari bus yang terklasifikasi SAAT INI
+    // (setelah filter rute+tujuan, sebelum filter geografis): setiap
+    // arah mata angin yang terbukti ada, terbanyak dulu, maks 4.
+    // Aturan lama (>= 80% satu sumbu, baris hilang bila tidak dominan)
+    // DICABUT karena membuat baris hilang di hampir semua halte
+    // (Patra: sumbu Timur Laut-Barat Daya + belokan 6M Timur + loop
+    // 4D/L13E) — pengguna justru butuh baris ini di semua halte.
+    // v1.2.9 — lookup koordinat seed (daftar halte, termasuk hasil
+    // pencarian server yang sudah masuk stopList): cari dulu yang
+    // kode DAN namanya cocok (Denpasar Timur vs Barat beda nama),
+    // lalu jatuh ke kode saja. Tanpa ini, "Semua rute" hampir tidak
+    // pernah punya bus terklasifikasi (routeDetail = null) dan baris
+    // "Arah jalan" tidak muncul — bug yang dilaporkan Abdul 19:38.
+    const lookup = (stop: { code?: string; name?: string; raw?: string } | null) => {
+      if (!stop) return undefined;
+      const code = stop.code ? stop.code.toUpperCase() : "";
+      const name = (stop.name || stop.raw || "").toLowerCase();
+      // v1.2.10 — bila pesan live hanya membawa nama tanpa kode,
+      // cari berdasarkan nama saja (bukan langsung gagal).
+      if (!code && name) {
+        const byNameOnly = stopList.find(
+          (s) => s.lat !== undefined && s.lon !== undefined && s.name.toLowerCase().includes(name),
+        );
+        return byNameOnly ? { lat: byNameOnly.lat as number, lon: byNameOnly.lon as number } : undefined;
+      }
+      if (!code) return undefined;
+      const byName = stopList.find(
+        (s) => s.code.toUpperCase() === code && s.lat !== undefined && s.lon !== undefined && name && s.name.toLowerCase().includes(name),
+      );
+      const hit = byName || stopList.find((s) => s.code.toUpperCase() === code && s.lat !== undefined && s.lon !== undefined);
+      return hit ? { lat: hit.lat as number, lon: hit.lon as number } : undefined;
+    };
+    // v1.2.10 — detail per bus dari peta semua rute patokan (bukan
+    // cuma rute terpilih). Bila detail rute bus itu belum tiba,
+    // geoDirectionForBus jatuh ke lapis seed/bearing.
+    const labels = base.map((b) => {
+      const d = routeDetailsById[b.route] || (routeDetail && routeDetail.id === b.route ? routeDetail : null);
+      return geoDirectionForBus(b, d, refStop.code, lookup);
+    });
+    const chips = geoChips(labels);
+    const loading =
+      base.length > 0 && (refStop.routes || []).some((r) => !routeDetailsById[r]);
+    if (chips.length === 0 || filterGeo === "ALL") {
+      return {
+        rows: base,
+        emptyState: base.length === 0 && storeRef.current.buses.size > 0,
+        geoChipList: chips,
+        geoHiddenUnknown: 0,
+        geoLoading: loading,
+        viaHiddenUnknown: viaHidden,
+      };
+    }
+    const kept: BusRecord[] = [];
+    let hiddenUnknown = 0;
+    base.forEach((b, i) => {
+      if (labels[i] === filterGeo) kept.push(b);
+      else if (labels[i] === null) hiddenUnknown += 1;
+    });
+    return {
+      rows: kept,
+      emptyState: kept.length === 0 && storeRef.current.buses.size > 0,
+      geoChipList: chips,
+      geoHiddenUnknown: hiddenUnknown,
+      geoLoading: loading,
+      viaHiddenUnknown: viaHidden,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refStop, filterRoute, filterDir, filterGeo, noiseLevel, tick, routeDetail, routeDetailsById, stopList, isRouteMode, selectedRouteCode, selectedRouteDetail, patokanRoutesInfo]);
+
+  // Bila chip geografis berubah / hilang, filter geografis yang
+  // tidak lagi ada kembali ke "ALL" (jangan sampai filter usang
+  // menyembunyikan semua bus diam-diam).
+  useEffect(() => {
+    if (filterGeo !== "ALL" && !geoChipList.includes(filterGeo)) setFilterGeo("ALL");
+  }, [geoChipList, filterGeo]);
+
+  // Label arah untuk kartu/tabel bila rute bus = rute detail yang dimuat:
+  // "Inbound • Ragunan via Semanggi (6B-R07) — dari urutan halte rute".
+  // Bila tidak ada detail (atau klasifikasi gagal), kembalikan null dan
+  // kartu/tabel memakai label lama dari pesan live.
+  const dirText = useCallback(
+    (b: BusRecord): string | null => {
+      // v1.3.0 mode rute: label arah dari detail rute terpilih.
+      // v1.3.3 — trip_id di label ini adalah trip_id LIVE bus (bila
+      // pesan membawanya), bukan tripId API per arah.
+      if (isRouteMode) {
+        if (!selectedRouteDetail || b.route !== selectedRouteDetail.id) return null;
+        const c = classifyBusDirection(b, selectedRouteDetail);
+        if (!c.direction) return null;
+        return `${directionLabelForBus(c.direction, b.tripId)} — ${confidenceLabel(c.confidence)}`;
+      }
+      if (!routeDetail || b.route !== routeDetail.id) return null;
+      const c = classifyBusDirection(b, routeDetail);
+      if (!c.direction) return null;
+      return `${directionLabelForBus(c.direction, b.tripId)} — ${confidenceLabel(c.confidence)}`;
+    },
+    [routeDetail, isRouteMode, selectedRouteDetail],
+  );
+
+  const stopListType = useCallback(
+    (code: string) => {
+      const s = stopListRef.current.find((x) => x.code.toUpperCase() === code.toUpperCase());
+      return s?.type;
+    },
+    [],
+  );
+
+  // v1.4.0 — Detail Bus: bus terpilih (kunci store = bodyNo, atau id
+  // record bila pesan tidak membawa nomor bodi) + snapshot record saat
+  // detail dibuka. Snapshot hanya dipakai bila bus sudah hilang dari
+  // store (menua/tergusur cap 200) selagi detail terbuka; selama bus
+  // masih ada, detail membaca record LIVE dari store. Membuka/menutup
+  // detail TIDAK menyentuh state daftar/filter/mode sama sekali.
+  const [selectedBodyNo, setSelectedBodyNo] = useState<string | null>(null);
+  const [detailSnapshot, setDetailSnapshot] = useState<BusRecord | null>(null);
+  const openDetail = useCallback((b: BusRecord) => {
+    setDetailSnapshot(b);
+    setSelectedBodyNo(b.bodyNo || b.id);
+  }, []);
+  const closeDetail = useCallback(() => {
+    setSelectedBodyNo(null);
+    setDetailSnapshot(null);
+  }, []);
+  // Kamus kode -> nama untuk daftar kedatangan detail: daftar halte
+  // yang sama yang sudah dipakai aplikasi (seed + tambahan dari API).
+  const stopNameOf = useCallback((code: string) => {
+    const s = stopListRef.current.find((x) => x.code.toUpperCase() === code.toUpperCase());
+    return s?.name;
+  }, []);
+
+  const toggleCol = (n: number, show: boolean) => {
+    setHiddenCols((prev) => {
+      const next = new Set(prev);
+      if (show) next.delete(n);
+      else next.add(n);
+      try {
+        localStorage.setItem("tjHiddenCols", JSON.stringify([...next]));
+      } catch {
+        /* abaikan */
+      }
+      return next;
+    });
+  };
+
+  const changeArea = (lv: AreaLevel) => {
+    setAreaLevel(lv);
+    try {
+      localStorage.setItem("tjAreaLevel", String(lv));
+    } catch {
+      /* abaikan */
+    }
+    if (topicsSourceRef.current === "hardcode") {
+      applyTopics(buildTopics(lv), "hardcode");
+    }
+  };
+
+  const changeNoise = (lv: NoiseLevel) => {
+    setNoiseLevel(lv);
+    try {
+      localStorage.setItem("tjNoiseLevel", String(lv));
+    } catch {
+      /* abaikan */
+    }
+  };
+
+  const etaKeys = [...storeRef.current.etaKeyStats.entries()].sort((a, b) => b[1].count - a[1].count);
+
+  // v1.4.0 — Detail Bus menimpa tampilan (daftar di bawah tidak
+  // dirender ulang dari awal; semua state-nya utuh dan kembali persis
+  // seperti semula saat detail ditutup). Record diambil live dari
+  // store berdasarkan nomor bodi, jadi ETA di detail ikut berubah
+  // tiap pesan baru masuk (render ulang mengikuti tick yang sama
+  // dengan daftar). Bus hilang dari store -> snapshot + catatan.
+  if (selectedBodyNo) {
+    const liveBus = storeRef.current.buses.get(selectedBodyNo);
+    const detailBus = liveBus || detailSnapshot;
+    if (detailBus) {
+      const dirsForBus: RouteDetail[] = [];
+      const pushDirs = (d: RouteDetail | null | undefined) => {
+        if (d && d.id === detailBus.route) for (const dir of d.directions) if (!dirsForBus.includes(dir)) dirsForBus.push(dir);
+      };
+      pushDirs(routeDetailsById[detailBus.route]);
+      pushDirs(routeDetail);
+      pushDirs(selectedRouteDetail);
+      return (
+        <div className="app">
+          <BusDetail
+            bus={detailBus}
+            now={now}
+            refStop={refStop}
+            stopName={stopNameOf}
+            stopListType={stopListType}
+            directions={dirsForBus}
+            lost={!liveBus}
+            onBack={closeDetail}
+          />
+        </div>
+      );
+    }
+  }
+
+  return (
+    <div className="app">
+      <a className="skip-link" href="#bus-table">
+        Lewati ke tabel bus
+      </a>
+      {/* v1.2.21 — judul + subjudul PINDAH KE BAWAH (perintah Abdul
+          20:35 WIB, screenshot header ini): bagian atas halaman kini
+          langsung panel Halte, tanpa judul di atas. Blok judul ini
+          dipindah ke bawah daftar bus, tepat di atas footer (tombol
+          Mode developer tetap paling bawah, di footer, sesuai
+          perintah 20:11 WIB). Isi judul/subjudul TIDAK berubah. */}
+      <main>
+        <section className="panel" aria-label="Pencarian">
+          {/* v1.3.0 — carousel kartu pencarian (Halte <-> Rute, geser
+              loop, keputusan Abdul 20:47 WIB). Kartu Halte = yang ada
+              sekarang (tidak berubah); kartu Rute = pencarian rute.
+              Mode daftar mengikuti kartu aktif: Halte = mode halte,
+              Rute = mode rute (daftar kosong sampai rute dipilih). */}
+          <SearchCarousel index={cardIndex} onChange={setCardIndex} labels={["Halte", "Rute"]}>
+            <RefSearch
+              stopList={stopList}
+              refStop={{ code: refStop.code, name: refStop.name, lat: refStop.lat, lon: refStop.lon, routes: refStop.routes, type: refStop.type }}
+              onSelect={setRef}
+              onLookupCode={lookupCode}
+              onServerSearch={serverSearch}
+              serverSearching={serverSearching}
+              showServerSearchButton={false}
+            />
+            <RouteSearch routes={routeList} selected={selectedRoute} onSelect={selectRoute} routesSource={routeListSource} />
+          </SearchCarousel>
+          {/* v1.2.20 — tombol lipatan filter HANYA panah (revisi Abdul
+              20:32 WIB): ▾ = filter tersembunyi, ketuk untuk tampil;
+              ▴ = filter tampil, ketuk untuk sembunyi. Tanpa kata
+              "Filter" dan tanpa ringkasan — jadi satu baris tombol
+              panah saja di bawah kartu pencarian. aria-label tetap ada
+              untuk pembaca layar (tidak tampil di layar). */}
+          <div className="btn-row">
+            <button
+              type="button"
+              className="btn"
+              aria-expanded={filtersOpen}
+              aria-label={filtersOpen ? "Sembunyikan filter" : "Tampilkan filter"}
+              onClick={toggleFilters}
+            >
+              {filtersOpen ? "▴" : "▾"}
+            </button>
+          </div>
+          {filtersOpen && !isRouteMode && (
+            <>
+          <div className="btn-row">
+            <button type="button" className="btn" onClick={nearbyStops}>
+              Cari halte di sekitar saya
+            </button>
+          </div>
+          {actionStat && <p className="small">{actionStat}</p>}
+
+          <div className="filter-block">
+            <span className="filter-label">Rute patokan:</span>
+            <div className="chips">
+              <button
+                type="button"
+                className={"chip" + (filterRoute === "ALL" ? " chip-sel" : "")}
+                onClick={() => void onChip("ALL")}
+              >
+                Semua rute
+              </button>
+              {/* v1.3.3 — chip dari rute patokan EFEKTIF (seed +
+                  rute terbukti live). Chip rute live-only diberi
+                  border hijau + title penjelas, supaya jelas itu
+                  bukan dari seed, melainkan terbukti dari pesan live. */}
+              {patokanRoutesInfo.all.map((r) => {
+                const info = ROUTE_INFO[r];
+                const bg = info ? "#" + String(info.color).replace("#", "") : undefined;
+                const fg = info ? "#" + String(info.text || "FFFFFF").replace("#", "") : undefined;
+                const isLiveOnly = patokanRoutesInfo.liveOnly.includes(r);
+                return (
+                  <button
+                    key={r}
+                    type="button"
+                    className={"chip" + (filterRoute === r ? " chip-sel" : "") + (isLiveOnly ? " chip-live" : "")}
+                    title={isLiveOnly ? `${info?.long || r} — terbukti live lewat patokan (belum ada di daftar seed)` : info?.long || r}
+                    onClick={() => void onChip(r)}
+                  >
+                    <span className="route-badge" style={bg ? { background: bg, color: fg } : undefined}>
+                      {r}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {routeDetail && filterRoute !== "ALL" && (
+            <RouteDirectionsPanel detail={routeDetail} refCode={refStop.code} refName={refStop.name} />
+          )}
+
+          {routePanel && (
+            <div
+              className="route-panel"
+              style={
+                routePanel.banner?.bg
+                  ? { background: routePanel.banner.bg, color: routePanel.banner.fg || undefined }
+                  : undefined
+              }
+            >
+              {routePanel.banner && <div>{routePanel.banner.text}</div>}
+              {routePanel.info && <div className="small">{routePanel.info}</div>}
+              {!routePanel.banner && !routePanel.info && <div className="small">Tidak ada info rute.</div>}
+            </div>
+          )}
+
+          {/* v1.2.7 — filter arah sempat jadi chip (opsi 2 yang dipilih
+              Abdul: "Arah [tujuan]", bukan "Inbound"/"Outbound").
+              v1.2.12/13 — kedua filter arah kembali ke dropdown atas
+              perintah Abdul (20:01 dan 20:04 WIB): chip memakan terlalu
+              banyak tempat. Nilai dan logika filter TIDAK berubah dari
+              versi chip — hanya bentuknya. */}
+          {/* v1.2.12 — "Arah jalan" kembali ke dropdown: default "Semua
+              arah jalan", opsi "Ke {mata angin}" dari geoChipList yang
+              sama (maks 4, terbanyak dulu). Bila belum ada bus
+              terklasifikasi, dropdown hanya berisi "Semua arah jalan"
+              + catatan (masih dimuat / tidak bisa dihitung). */}
+          <div className="filter-block">
+            <label htmlFor="geoSel">Arah jalan:</label>
+            <select id="geoSel" value={filterGeo} onChange={(e) => setFilterGeo(e.target.value)}>
+              <option value="ALL">Semua arah jalan</option>
+              {geoChipList.map((g) => (
+                <option key={g} value={g}>
+                  Ke {g}
+                </option>
+              ))}
+            </select>
+            {geoChipList.length === 0 && (
+              <div className="small">
+                {geoLoading
+                  ? "Arah jalan masih dimuat — detail rute patokan sedang diambil di latar belakang, tunggu beberapa detik."
+                  : "Arah jalan belum bisa dihitung dari data bus saat ini."}
+              </div>
+            )}
+            {filterGeo !== "ALL" && geoHiddenUnknown > 0 && (
+              <div className="small">
+                {geoHiddenUnknown} bus arah jalan belum diketahui disembunyikan — kembali ke Semua arah
+                jalan untuk melihatnya.
+              </div>
+            )}
+          </div>
+
+          {/* v1.2.13 — "Arah" tujuan juga kembali ke dropdown (konfirmasi
+              Abdul 20:04 WIB: "Arah jalan sudah bener, tinggal Arah
+              yang belum"). Sama seperti Arah jalan di v1.2.12: default
+              "Semua arah", opsi "Arah {headsign/termini}" dari dirs
+              yang sama, nilai filterDir dan logika filter TIDAK
+              berubah — hanya bentuknya yang kembali ringkas. Dengan
+              ini kedua filter arah kembali dropdown, chip hanya
+              tersisa untuk "Rute patokan" (yang memang sedikit dan
+              paling sering dipakai).
+              v1.2.15 — di AKHIR dropdown ini ditambah opsi via pribadi
+              (lihat viaDirection.ts): di Mampang "Arah Patra Kuningan",
+              di Patra "Arah Mampang Prapatan". Nilainya "VIA:<kode>",
+              bukan headsign, dan disaring dengan passesViaStop, bukan
+              dengan pencocokan label tujuan. */}
+          <div className="filter-block">
+            <label htmlFor="dirSel">Arah:</label>
+            <select id="dirSel" value={filterDir} onChange={(e) => setFilterDir(e.target.value)}>
+              <option value="ALL">Semua arah</option>
+              {dirs.map((d) => (
+                <option key={d} value={d}>
+                  {isViaFilter(d) ? viaLabel(d, refStop.code) : `Arah ${d}`}
+                </option>
+              ))}
+            </select>
+            {isViaFilter(filterDir) && viaHiddenUnknown > 0 && (
+              <div className="small">
+                {viaHiddenUnknown} bus belum bisa dipastikan lewat {viaLabel(filterDir, refStop.code).replace("Arah ", "")}
+                disembunyikan — detail rutenya belum dimuat atau arahnya tidak terklasifikasi.
+              </div>
+            )}
+          </div>
+            </>
+          )}
+          {/* v1.3.0 mode rute — filter: HANYA Arah (headsign rute),
+              sesuai rekomendasi untuk pertanyaan 4 Abdul (20:47 WIB):
+              Rute patokan / Arah jalan / Via semuanya patokan-spesifik
+              dan tidak berarti tanpa patokan, jadi disembunyikan.
+              Dropdown ini memakai id yang sama (dirSel) supaya tes dan
+              label tetap konsisten; opsinya dari `dirs` mode rute. */}
+          {filtersOpen && isRouteMode && (
+            <div className="filter-block">
+              <label htmlFor="dirSel">Arah:</label>
+              <select id="dirSel" value={filterDir} onChange={(e) => setFilterDir(e.target.value)} disabled={!selectedRoute}>
+                <option value="ALL">Semua arah</option>
+                {dirs.map((d) => (
+                  <option key={d} value={d}>
+                    Arah {d}
+                  </option>
+                ))}
+              </select>
+              {!selectedRoute && <div className="small">Pilih rute dulu untuk melihat opsi arah.</div>}
+            </div>
+          )}
+        </section>
+
+        <section id="bus-table" aria-label={view === "list" ? "Daftar bus live" : "Tabel bus live"}>
+          {/* v1.2.14 — judul daftar bus jadi nama patokan saja, atas
+              perintah Abdul 20:09 WIB ("ininya 'Mampang Prapatan'
+              aja"): tanpa awalan "Bus live — patokan" dan tanpa
+              hitungan "(66 bus)". Hitungan bus tidak ditampilkan
+              lagi di judul ini.
+              v1.3.0 mode rute: judul = kode + nama panjang rute
+              terpilih; tanpa rute terpilih judul = "Rute" dan daftar
+              kosong dengan pesan pilih rute dulu (keputusan 20:47). */}
+          {/* v1.3.1 — lingkaran sinyal di samping judul (perintah
+              Abdul 20:57 WIB): hijau = tersambung live, kuning =
+              tidak tersambung. Klik lingkaran = tampil/sembunyikan
+              kontainer info koneksi di bawah judul (default
+              tersembunyi). Judul sendiri tidak berubah. */}
+          <div className="bus-heading-row">
+            <h2>{isRouteMode ? (selectedRoute ? routeDisplay(selectedRoute) : "Rute") : refStop.name}</h2>
+            <button
+              type="button"
+              className="conn-dot"
+              style={{ backgroundColor: connected ? "#22c55e" : "#eab308" }}
+              aria-expanded={connInfoOpen}
+              aria-label={connInfoOpen ? "Sembunyikan info koneksi" : "Tampilkan info koneksi"}
+              title={connected ? "Tersambung live" : "Tidak tersambung"}
+              onClick={toggleConnInfo}
+            />
+          </div>
+          {connInfoOpen && (
+            <div className={connected ? "conn-info" : "conn-banner"} role="status">
+              {connected ? (
+                <>{connStatus}</>
+              ) : (
+                <>
+                  Tidak ada koneksi — tampilan membeku pada data terakhir (bila ada). Aktifkan Mode developer di
+                  paling bawah untuk menghubungkan lagi.
+                </>
+              )}
+              <div className="small">
+                Topik aktif: {topicsInfo.count} (sumber:{" "}
+                {topicsInfo.source === "dynamic"
+                  ? "dinamis dari POST /v1/bus"
+                  : topicsInfo.source === "route-fallback"
+                    ? "fallback topik rute (POST gagal/kosong)"
+                    : topicsInfo.source === "route"
+                      ? "topik rute"
+                      : "hardcode"}
+                )
+              </div>
+            </div>
+          )}
+          {/* v1.2.17 — tombol Daftar/Tabel PINDAH ke Mode developer
+              (perintah Abdul 20:24 WIB, screenshot tombol ini).
+              Daftar bus di panel utama kini selalu memakai tampilan
+              yang tersimpan di tjView (default Daftar, kartu gelap),
+              dan hanya bisa diganti lewat Mode developer di bawah. */}
+          {isRouteMode && !selectedRoute ? (
+            <p className="small">Pilih rute dulu di kartu Rute di atas untuk melihat bus live rute tersebut.</p>
+          ) : view === "list" ? (
+            <BusList rows={rows} emptyState={emptyState} refStop={refStop} now={now} stopListType={stopListType} dirText={dirText} routeMode={isRouteMode} onSelect={openDetail} />
+          ) : (
+            <BusTable rows={rows} emptyState={emptyState} refStop={refStop} hiddenCols={hiddenCols} now={now} stopListType={stopListType} dirText={dirText} routeMode={isRouteMode} onRowClick={openDetail} />
+          )}
+          {rows.length === 0 && !emptyState && !(isRouteMode && !selectedRoute) && (
+            <p className="small">
+              {isRouteMode
+                ? `Belum ada bus live rute ${selectedRouteCode}. Hubungkan live dan tunggu pesan pertama.`
+                : "Belum ada data bus. Hubungkan live dan tunggu pesan pertama."}
+            </p>
+          )}
+        </section>
+
+        {devMode && (
+          <section className="panel" aria-label="Mode developer">
+            <h2>Mode developer — koneksi, token, dan log</h2>
+            {/* v1.2.14 — pindahan dari header (garis hijau Abdul
+                20:11 WIB): status koneksi, Hubungkan/Putuskan, dan
+                info topik/layar hanya ada di sini. */}
+            <p className="status" role="status">
+              {connStatus}
+            </p>
+            <div className="btn-row">
+              <button type="button" className="btn btn-primary" onClick={startMqtt} disabled={connected}>
+                Hubungkan (persis aplikasi)
+              </button>
+              <button type="button" className="btn" onClick={stopMqtt} disabled={!connected}>
+                Putuskan
+              </button>
+            </div>
+            <p className="small">
+              Topik aktif: {topicsInfo.count} (level area {areaLevel}, sumber:{" "}
+              {topicsInfo.source === "dynamic"
+                ? "dinamis dari POST /v1/bus"
+                : topicsInfo.source === "route-fallback"
+                  ? "fallback topik rute (POST gagal/kosong)"
+                  : "hardcode"}
+              ) · Layar: {breakpoint}
+            </p>
+            {/* v1.2.17 — pindahan dari atas daftar bus (perintah
+                Abdul 20:24 WIB): opsi Daftar/Tabel hanya ada di
+                sini. Pilihan tetap tersimpan di tjView, jadi panel
+                utama memakai tampilan terakhir yang dipilih. */}
+            <h3>Tampilan bus</h3>
+            <div className="btn-row view-toggle" role="group" aria-label="Tampilan bus">
+              <button
+                type="button"
+                className={view === "list" ? "btn btn-primary" : "btn"}
+                aria-pressed={view === "list"}
+                onClick={() => changeView("list")}
+              >
+                Daftar
+              </button>
+              <button
+                type="button"
+                className={view === "table" ? "btn btn-primary" : "btn"}
+                aria-pressed={view === "table"}
+                onClick={() => changeView("table")}
+              >
+                Tabel
+              </button>
+            </div>
+            {/* v1.2.14 — pindahan dari panel utama (garis oren di
+                screenshot Abdul 20:09 WIB): "Cari nama via server"
+                dan "Segarkan metadata patokan" hanya ada di sini.
+                Pencarian server memakai input di bawah ini (bukan
+                input panel utama lagi); hasilnya ditambahkan ke
+                daftar halte, lalu bisa dipilih lewat input "Halte"
+                di panel utama. */}
+            <h3>Halte (lanjutan)</h3>
+            <div className="filter-block">
+              <label htmlFor="devServerSearch">Cari nama via server:</label>
+              <div className="ref-row">
+                <input
+                  id="devServerSearch"
+                  type="text"
+                  value={devServerQuery}
+                  autoComplete="off"
+                  placeholder="Nama halte"
+                  onChange={(e) => setDevServerQuery(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => void serverSearch(devServerQuery)}
+                  disabled={serverSearching}
+                >
+                  Cari nama via server
+                </button>
+              </div>
+              <div className="btn-row">
+                <button type="button" className="btn" onClick={() => void refreshRefMetadata()}>
+                  Segarkan metadata patokan
+                </button>
+              </div>
+              {actionStat && <p className="small">{actionStat}</p>}
+            </div>
+            <h3>Pengaturan (area, noise, kolom)</h3>
+            <div className="filter-block">
+              <label htmlFor="areaSel">Level luas area:</label>
+              <select id="areaSel" value={areaLevel} onChange={(e) => changeArea(Number(e.target.value) as AreaLevel)}>
+                <option value={1}>1 — Mampang/Blok M/Duren Tiga (21 topik)</option>
+                <option value={2}>2 — Lebar (48 topik)</option>
+                <option value={3}>3 — Sangat lebar (120 topik)</option>
+              </select>
+              <label htmlFor="noiseSel">Level noise:</label>
+              <select id="noiseSel" value={noiseLevel} onChange={(e) => changeNoise(Number(e.target.value) as NoiseLevel)}>
+                <option value={1}>1 — hanya menuju patokan</option>
+                <option value={2}>2 — menuju + belum terverifikasi</option>
+                <option value={3}>3 — semua</option>
+              </select>
+            </div>
+            <p className="small">
+              Catatan: saat filter arah aktif, bus yang arahnya hanya diketahui dari segmen (bukan tujuan akhir) dan
+              halte berikutnya bukan arah terpilih disembunyikan.
+            </p>
+            <div className="filter-block">
+              <span className="filter-label">Kolom tampil:</span>
+              <div className="col-toggles">
+                {COLUMNS.map((label, idx) => {
+                  const n = idx + 1;
+                  return (
+                    <label key={n} className="col-toggle">
+                      <input type="checkbox" checked={!hiddenCols.has(n)} onChange={(e) => toggleCol(n, e.target.checked)} />{" "}
+                      {label}
+                    </label>
+                  );
+                })}
+              </div>
+              <div className="btn-row">
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    setHiddenCols(new Set());
+                    try {
+                      localStorage.setItem("tjHiddenCols", "[]");
+                    } catch {
+                      /* abaikan */
+                    }
+                  }}
+                >
+                  Semua kolom
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    const all = new Set(COLUMNS.map((_, i) => i + 1));
+                    setHiddenCols(all);
+                    try {
+                      localStorage.setItem("tjHiddenCols", JSON.stringify([...all]));
+                    } catch {
+                      /* abaikan */
+                    }
+                  }}
+                >
+                  Tidak ada kolom
+                </button>
+              </div>
+            </div>
+            <p className="small">
+              Token tidak pernah ditampilkan di sini. Broker: {brokerRef.current} · Topik: {topicsInfo.count} (sumber:{" "}
+              {topicsInfo.source}) · Bus tersimpan: {storeRef.current.buses.size} · Status: {connStatus}
+            </p>
+            <p className="small">
+              Mode API:{" "}
+              {DIRECT_MODE
+                ? "langsung ke TJ (build APK, token guest hanya di memori app)"
+                : "via backend NestJS (token guest hanya di memori server)"}
+            </p>
+            <h3>Kunci ETA server (eta_by_parent_stop_id) — kunci = parent_stop_id = kode publik</h3>
+            <p className="small">
+              Patokan saat ini: {refStop.name} — kode publik: {refStop.code}, stop_id internal (G, BUKAN kunci ETA):{" "}
+              {refStop.internalId || "belum diketahui (resolve via API)"}.
+            </p>
+            {etaKeys.length === 0 ? (
+              <p className="small">
+                Belum ada kunci terlihat dari pesan live. Jalankan live, lalu lihat panel ini; bila sudah live tapi panel
+                tetap kosong, berarti pesan live tidak membawa field eta_by_parent_stop_id.
+              </p>
+            ) : (
+              <ul className="small">
+                {etaKeys.map(([k, v]) => (
+                  <li key={k}>
+                    {k} —{" "}
+                    {k.toUpperCase() === refStop.code.toUpperCase()
+                      ? "COCOK kode publik"
+                      : refStop.internalId && k.toUpperCase() === refStop.internalId.toUpperCase()
+                        ? "sama dengan stop_id internal (G) — BUKAN kunci ETA"
+                        : "tidak cocok dengan patokan saat ini"}{" "}
+                    — {v.count}x, nilai terakhir {String(v.lastValue)}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <h3>Log</h3>
+            <pre className="log">{logLines.slice(-100).join("\n")}</pre>
+          </section>
+        )}
+      </main>
+
+      {/* v1.2.21 — pindahan judul dari atas (lihat komentar di atas
+          <main>): judul + subjudul kini di sini, di bawah daftar bus
+          dan panel Mode developer, di atas footer. */}
+      <div className="hero">
+        <h1>Monitor Bus TJ — Live</h1>
+        <p className="subtitle">Port React dari halaman v13.26 · data live dari MQTT Transjakarta · estimasi selalu berlabel sumber</p>
+      </div>
+
+      <footer className="small">
+        Data live dari MQTT Transjakarta (broker {brokerRef.current}). Estimasi selalu berlabel sumber: ETA server (dari
+        pesan live), ETA live dari pesan, perkiraan kecepatan, atau perkiraan jadwal — bukan ETA live bila bukan dari pesan
+        live. Halaman HTML v13.26 tidak diubah oleh proyek ini.
+        <br />
+        Versi aplikasi: v1.4.0 (detail bus: ketuk kartu untuk kedatangan per halte).
+        {/* v1.2.14 — tombol Mode developer pindah ke paling bawah,
+            atas klarifikasi Abdul 20:11 WIB ("tombol modenya
+            maksudku"): tombol ini yang dipindah, bukan panelnya
+            saja. Panel Mode developer tetap muncul di bawah daftar
+            bus saat tombol ini ditekan. */}
+        <div className="btn-row">
+          <button type="button" className="btn" onClick={() => setDevMode((v) => !v)} aria-pressed={devMode}>
+            Mode developer
+          </button>
+        </div>
+      </footer>
+    </div>
+  );
+}
+
+export default App;
