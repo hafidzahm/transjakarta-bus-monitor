@@ -86,11 +86,12 @@ export class TjService {
   // change_trip tanpa rute_code terbukti 500). Gagal/kosong -> fallback topik
   // rute (I.3) atau grid hardcode. buses dari respons TIDAK dipakai: data live
   // hanya datang lewat subscribe MQTT.
-  async getTopics(latitude: number, longitude: number, routes?: string[], areaLevel: AreaLevel = 2): Promise<TopicsResult> {
+  async getTopics(latitude: number, longitude: number, routes?: string[], areaLevel: AreaLevel = 2, radius = 5): Promise<TopicsResult> {
     const routesKnown = !!(routes && routes.length);
+    const r = Math.min(10, Math.max(1, radius || 5));
     const payload = routesKnown
-      ? { latitude, longitude, radius: 5, event: "change_trip", id: "halte", rute_code: [...(routes as string[])] }
-      : { latitude, longitude, radius: 5, event: "change_loc" };
+      ? { latitude, longitude, radius: r, event: "change_trip", id: "halte", rute_code: [...(routes as string[])] }
+      : { latitude, longitude, radius: r, event: "change_loc" };
     try {
       const r = await this.fetchWithAuthRetry("post", TJ_API + "/v1/bus", payload);
       const topics = r.data?.topics || r.data?.data?.topics;

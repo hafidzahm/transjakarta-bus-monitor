@@ -1,6 +1,8 @@
 import { etaCellForMinutes, type BusRecord, type StopRef } from "../lib/bus";
 import { buildUpcomingStops, formatBusType, type UpcomingCtx } from "../lib/busDetail";
+import type { AppTheme } from "../lib/mapStyle";
 import { routeBadge, routeColors, stopTypeOf } from "./busCells";
+import { BusDetailMap } from "./BusDetailMap";
 import { StopIcon } from "./StopIcon";
 
 // Halaman Detail Bus (v1.4.0) — dibuka dengan mengetuk kartu/baris bus,
@@ -9,8 +11,10 @@ import { StopIcon } from "./StopIcon";
 // = halte sisa perjalanan dengan ETA server per halte. Data dibaca
 // dari record bus yang sama di store (App meneruskan record live, atau
 // snapshot terakhir + lost=true bila bus sudah hilang dari store).
+// v1.6.0 — peta realtime bus ini + garis rute (BusDetailMap) di antara
+// kotak info dan daftar kedatangan, meniru peta Detail Bus TJ resmi.
 // Yang SENGAJA tidak ada: tombol Beri Aspirasi (fitur TJ, tidak ada
-// tujuannya di sini), peta, dan data penumpang (tidak ada di pesan live).
+// tujuannya di sini) dan data penumpang (tidak ada di pesan live).
 export interface BusDetailProps {
   bus: BusRecord;
   now: number;
@@ -19,6 +23,7 @@ export interface BusDetailProps {
   stopListType: (code: string) => string | undefined;
   directions?: UpcomingCtx["directions"];
   lost?: boolean;
+  theme: AppTheme;
   onBack: () => void;
 }
 
@@ -43,7 +48,7 @@ function etaNode(etaMin: number | null, bus: BusRecord, now: number) {
   );
 }
 
-export function BusDetail({ bus, now, refStop, stopName, stopListType, directions, lost = false, onBack }: BusDetailProps) {
+export function BusDetail({ bus, now, refStop, stopName, stopListType, directions, lost = false, theme, onBack }: BusDetailProps) {
   const rc = routeColors(bus.route || "?", bus.routeColor, bus.routeTextColor);
   const typeText = formatBusType(bus.type);
   const headText = (bus.tripHead || "").trim().toUpperCase();
@@ -83,6 +88,7 @@ export function BusDetail({ bus, now, refStop, stopName, stopListType, direction
           )}
         </div>
       )}
+      <BusDetailMap bus={bus} theme={theme} />
       <h3 className="bus-detail-section">Kedatangan Bus</h3>
       <p className="small">
         Waktu kedatangan bus dapat bervariasi tergantung pada kondisi lalu lintas, kondisi bus, dan koneksi

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SeedStop } from "../data/seeds";
-import { countStopsWithoutCoords, busesToGeoJSON, nearestBusesForStop, stopsToGeoJSON } from "./mapData";
+import { countStopsWithoutCoords, busesToGeoJSON, nearestBusesForStop, nearestStopToPoint, stopsToGeoJSON } from "./mapData";
 import type { BusRecord } from "./bus";
 
 function bus(partial: Partial<BusRecord> & { id: string }): BusRecord {
@@ -50,5 +50,16 @@ describe("nearestBusesForStop", () => {
     expect(res.length).toBe(2);
     expect(res[0].bus.id).toBe("dekat");
     expect(nearestBusesForStop({ code: "X", name: "Tanpa koordinat" }, [near], now)).toEqual([]);
+  });
+});
+
+describe("nearestStopToPoint", () => {
+  const stops: SeedStop[] = [
+    { code: "H00123P", name: "Mampang Prapatan", lat: -6.242748, lon: 106.825685, routes: ["7B"] },
+    { code: "B06782P", name: "Mampang 10", lat: -6.249742, lon: 106.826708, routes: ["7B"] },
+  ];
+  it("pusat tepat di halte -> nama halte itu; jauh -> null", () => {
+    expect(nearestStopToPoint(-6.242748, 106.825685, stops)?.code).toBe("H00123P");
+    expect(nearestStopToPoint(-6.30, 106.90, stops)).toBeNull();
   });
 });

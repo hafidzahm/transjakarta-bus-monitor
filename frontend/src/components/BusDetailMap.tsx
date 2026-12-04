@@ -1,0 +1,349 @@
+// Peta realtime di Detail Bus (v1.6.0) — meniru peta Detail Bus
+// aplikasi TJ resmi (analisa `Analisa-APK-TJ-Peta-Detail-Bus.md`):
+// garis rute + posisi bus live, khusus bus ini.
+// - Garis rute = polyline per arah dari GET /v2/route/:id (Google
+//   Encoded Polyline presisi 5, terverifikasi sampel 7B 4 Des 2026).
+//   Arah dipilih: classifyBusDirection (urutan halte live) -> arah
+//   yang memuat halte berikut. Bila arah tidak dapat dipastikan,
+//   garis TIDAK tampil (jangan menebak) + catatan jujur.
+// - Fallback: garis lurus antar halte arah itu, dilabeli jelas
+//   (bukan bentuk jalan sebenarnya).
+// - Bus live bergerak mengikuti record yang sama dengan Detail Bus
+//   (App meneruskan record live tiap tick). Tidak ada auto-follow:
+//   peta di-fit sekali saat dibuka + tombol "Pusatkan ke bus".
+// - MapLibre dimuat dinamis (seperti mqtt.js di App) + cek WebGL
+//   dulu supaya lingkungan tanpa WebGL (mis. jsdom) tidak crash.
+import { useEffect, useRef, useState } from "react";
+import { api } from "../lib/api";
+import type { BusRecord } from "../lib/bus";
+import { MAP_STYLE_URL, type AppTheme } from "../lib/mapStyle";
+import { decodePolyline, straightLineCoords, type LngLat } from "../lib/polyline";
+import {
+  classifyBusDirection,
+  directionLabel,
+  parseRouteDetail,
+  type BusDirectionClass,
+  type RouteDetail,
+  type RouteDirection,
+} from "../lib/routeDirections";
+import { setWorkerUrl } from "maplibre-gl";
+import workerCode from "maplibre-gl/dist/maplibre-gl-worker.mjs?raw";
+
+let workerBlobUrl: string | null = null;
+try {
+  workerBlobUrl = URL.createObjectURL(new Blob([workerCode], { type: "text/javascript" }));
+  setWorkerUrl(workerBlobUrl);
+} catch {
+  /* bila Blob worker gagal, MapLibre memakai worker default */
+}
+
+export interface ChosenDirection {
+  direction: RouteDirection | null;
+  confidence: BusDirectionClass["confidence"];
+  label: string;
+}
+
+// Pilih arah rute untuk satu bus live: klasifikasi dari urutan halte
+// dulu; bila tidak dapat dipastikan, coba arah yang memuat halte
+// berikut; bila tetap tidak ada, kembalikan null (garis tidak tampil).
+export function chooseDirectionForBus(bus: BusRecord, detail: RouteDetail): ChosenDirection {
+  const c = classifyBusDirection(bus, detail);
+  if (c.direction) return c;
+  const next = bus.nextStop?.code ? bus.nextStop.code.toUpperCase() : "";
+  if (next) {
+    const d = detail.directions.find((dir) => dir.stops.some((s) => s.code === next));
+    if (d) return { direction: d, confidence: "next-only", label: directionLabel(d) };
+  }
+  return { direction: null, confidence: "none", label: "Arah tidak dapat dipastikan" };
+}
+
+export interface LineForDirection {
+  coords: LngLat[];
+  source: "polyline" | "straight" | "none";
+}
+
+export function lineForDirection(direction: RouteDirection | null): LineForDirection {
+  if (!direction) return { coords: [], source: "none" };
+  const decoded = decodePolyline(direction.polyline);
+  if (decoded.length >= 2) return { coords: decoded, source: "polyline" };
+  const straight = straightLineCoords(direction.stops);
+  if (straight.length >= 2) return { coords: straight, source: "straight" };
+  return { coords: [], source: "none" };
+}
+
+function webglAvailable(): boolean {
+  try {
+    const canvas = document.createElement("canvas");
+    return !!(canvas.getContext("webgl") || canvas.getContext("webgl2"));
+  } catch {
+    return false;
+  }
+}
+
+type MapLibreMap = {
+  addControl: (c: unknown, pos?: string) => void;
+  on: (ev: string, cb: (...args: never[]) => void) => void;
+  addSource: (id: string, src: unknown) => void;
+  addLayer: (layer: unknown) => void;
+  getSource: (id: string) => { setData: (d: unknown) => void } | undefined;
+  getLayer: (id: string) => unknown;
+  removeLayer: (id: string) => void;
+  removeSource: (id: string) => void;
+  setStyle: (s: string) => void;
+  flyTo: (o: unknown) => void;
+  fitBounds: (b: unknown, o?: unknown) => void;
+  remove: () => void;
+  getCanvas: () => { style: Record<string, string> };
+};
+
+export function BusDetailMap({ bus, theme }: { bus: BusRecord; theme: AppTheme }) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<MapLibreMap | null>(null);
+  const markerRef = useRef<{ setLngLat: (c: [number, number]) => void; remove: () => void } | null>(null);
+  const fitDoneRef = useRef(false);
+  const [routeState, setRouteState] = useState<"loading" | "ready" | "no-route">("loading");
+  const [detail, setDetail] = useState<RouteDetail | null>(null);
+  const [mapError, setMapError] = useState("");
+  const [mapReady, setMapReady] = useState(false);
+
+  // Ambil detail rute bus ini sekali saat dibuka (sumber garis rute).
+  useEffect(() => {
+    let alive = true;
+    setRouteState("loading");
+    setDetail(null);
+    fitDoneRef.current = false;
+    api
+      .route(bus.route)
+      .then((raw) => {
+        if (!alive) return;
+        const d = parseRouteDetail(raw);
+        setDetail(d);
+        setRouteState(d ? "ready" : "no-route");
+      })
+      .catch(() => {
+        if (!alive) return;
+        setRouteState("no-route");
+      });
+    return () => {
+      alive = false;
+    };
+  }, [bus.route]);
+
+  const chosen = detail ? chooseDirectionForBus(bus, detail) : null;
+  const line = lineForDirection(chosen?.direction ?? null);
+  const routeColor = bus.routeColor ? "#" + String(bus.routeColor).replace("#", "") : "#2f7de1";
+
+  // Init peta sekali (setelah detail rute selesai dimuat, apapun hasilnya).
+  useEffect(() => {
+    if (routeState === "loading" || mapRef.current || !containerRef.current) return;
+    if (!webglAvailable()) {
+      setMapError("Perangkat/browser ini tidak mendukung WebGL, peta tidak bisa dibuka.");
+      return;
+    }
+    let cancelled = false;
+    let map: MapLibreMap | null = null;
+    (async () => {
+      try {
+        const ml = await import("maplibre-gl");
+        if (cancelled || !containerRef.current) return;
+        const m = new ml.Map({
+          container: containerRef.current,
+          style: MAP_STYLE_URL[theme],
+          center: bus.lon !== undefined && bus.lat !== undefined ? [bus.lon, bus.lat] : [106.825685, -6.242748],
+          zoom: 13,
+          }) as unknown as MapLibreMap;
+        map = m;
+        mapRef.current = m;
+        m.addControl(new ml.NavigationControl({ visualizePitch: false }), "top-right");
+        m.on("load", () => {
+          if (!cancelled) setMapReady(true);
+        });
+        m.on("error", (e: { error?: { message?: string } }) => {
+          const msg = e?.error?.message || "";
+          if (msg) setMapError(msg);
+        });
+      } catch (e) {
+        if (!cancelled) setMapError("Peta gagal dibuka: " + (e as Error).message);
+      }
+    })();
+    return () => {
+      cancelled = true;
+      try {
+        markerRef.current?.remove();
+        markerRef.current = null;
+        map?.remove();
+      } catch {
+        /* abaikan */
+      }
+      mapRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [routeState]);
+
+  // Ganti tema -> ganti style peta (layer ditambah ulang di effect garis).
+  const themeRef = useRef(theme);
+  useEffect(() => {
+    if (themeRef.current === theme) return;
+    themeRef.current = theme;
+    mapRef.current?.setStyle(MAP_STYLE_URL[theme]);
+  }, [theme]);
+
+  // Garis rute + halte arah: (tambah ulang setelah setStyle, karena
+  // MapLibre menghapus source/layer kustom saat ganti style).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const apply = async () => {
+      try {
+        const ml = await import("maplibre-gl");
+        if (!mapRef.current) return;
+        // Hapus layer lama bila ada (ganti arah / ganti tema).
+        for (const id of ["detail-route-line", "detail-stops"]) {
+          try {
+            if (map.getLayer(id)) map.removeLayer(id);
+          } catch {
+            /* abaikan */
+          }
+        }
+        for (const id of ["detail-route", "detail-stops-src"]) {
+          try {
+            if (map.getSource(id)) map.removeSource(id);
+          } catch {
+            /* abaikan */
+          }
+        }
+        if (line.coords.length < 2) return;
+        map.addSource("detail-route", {
+          type: "geojson",
+          data: { type: "Feature", geometry: { type: "LineString", coordinates: line.coords }, properties: {} },
+        });
+        map.addLayer({
+          id: "detail-route-line",
+          type: "line",
+          source: "detail-route",
+          paint: { "line-color": routeColor, "line-width": 4, "line-opacity": 0.9 },
+        });
+        const stops = (chosen?.direction?.stops || []).filter((s) => s.lat !== undefined && s.lon !== undefined);
+        if (stops.length) {
+          map.addSource("detail-stops-src", {
+            type: "geojson",
+            data: {
+              type: "FeatureCollection",
+              features: stops.map((s) => ({
+                type: "Feature",
+                geometry: { type: "Point", coordinates: [s.lon, s.lat] },
+                properties: { name: s.name },
+              })),
+            },
+          });
+          map.addLayer({
+            id: "detail-stops",
+            type: "circle",
+            source: "detail-stops-src",
+            paint: {
+              "circle-radius": 4,
+              "circle-color": "#ffffff",
+              "circle-stroke-color": routeColor,
+              "circle-stroke-width": 2,
+            },
+          });
+        }
+        // Fit sekali saat garis pertama kali tampil.
+        if (!fitDoneRef.current) {
+          fitDoneRef.current = true;
+          let minLon = Infinity;
+          let maxLon = -Infinity;
+          let minLat = Infinity;
+          let maxLat = -Infinity;
+          for (const [lo, la] of line.coords) {
+            if (lo < minLon) minLon = lo;
+            if (lo > maxLon) maxLon = lo;
+            if (la < minLat) minLat = la;
+            if (la > maxLat) maxLat = la;
+          }
+          map.fitBounds(
+            [
+              [minLon, minLat],
+              [maxLon, maxLat],
+            ],
+            { padding: 30, maxZoom: 15, duration: 0 },
+          );
+        }
+      } catch {
+        /* peta sudah ditutup / gagal — pesan error utama sudah ada */
+      }
+    };
+    void apply();
+  }, [mapReady, line, chosen, routeColor, theme]);
+
+  // Marker bus: buat sekali, pindah mengikuti record live tiap tick.
+  useEffect(() => {
+    const map = mapRef.current;
+    // Tangkap lat/lon lokal supaya TS tahu tidak undefined di closure async.
+    const lat = bus.lat;
+    const lon = bus.lon;
+    if (!map || !mapReady || lat === undefined || lon === undefined) return;
+    (async () => {
+      try {
+        const ml = await import("maplibre-gl");
+        if (!mapRef.current) return;
+        if (!markerRef.current) {
+          const el = document.createElement("div");
+          el.className = "bus-detail-map-bus";
+          const marker = new ml.Marker({ element: el, anchor: "center" });
+          marker.setLngLat([lon, lat]).addTo(map as never);
+          markerRef.current = marker as never;
+        } else {
+          markerRef.current.setLngLat([lon, lat]);
+        }
+        const el = markerRef.current as unknown as { getElement?: () => HTMLElement };
+        const node = el.getElement?.();
+        if (node) {
+          node.style.background = routeColor;
+          node.innerHTML = `<span style="transform: rotate(${bus.bearing ?? 0}deg); display: inline-block;">▲</span><span>${bus.route || "?"}</span>`;
+        }
+      } catch {
+        /* abaikan */
+      }
+    })();
+  }, [mapReady, bus.lat, bus.lon, bus.bearing, bus.route, routeColor]);
+
+  const centerOnBus = () => {
+    const map = mapRef.current;
+    if (map && bus.lat !== undefined && bus.lon !== undefined) {
+      map.flyTo({ center: [bus.lon, bus.lat], zoom: 15 });
+    }
+  };
+
+  const sourceLabel =
+    line.source === "polyline"
+      ? `Garis rute: ${chosen ? directionLabel(chosen.direction!) : ""} · sumber /v2/route`
+      : line.source === "straight"
+        ? "Garis lurus antar halte (polyline rute tidak tersedia) — bentuk jalan sebenarnya bisa berbeda."
+        : routeState === "no-route"
+          ? "Detail rute tidak tersedia — garis rute tidak tampil."
+          : "Arah bus tidak dapat dipastikan dari data live — garis rute tidak tampil.";
+
+  return (
+    <div className="bus-detail-map-wrap">
+      {routeState === "loading" ? (
+        <p className="small">Memuat peta rute…</p>
+      ) : (
+        <>
+          <div ref={containerRef} className="bus-detail-map" role="application" aria-label={`Peta rute bus ${bus.route} ${bus.bodyNo || ""}`} />
+          {mapError && (
+            <p className="small live-map-error" role="alert">
+              Peta tidak termuat ({mapError}). Daftar kedatangan di bawah tetap bisa dipakai.
+            </p>
+          )}
+          <div className="btn-row live-map-actions">
+            <button type="button" className="btn" onClick={centerOnBus} disabled={bus.lat === undefined || bus.lon === undefined}>
+              Pusatkan ke bus
+            </button>
+            <span className="small live-map-count">{sourceLabel}</span>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

@@ -1,8 +1,32 @@
-# Monitor Bus TJ — React (FE) + NestJS (BE) — v1.5.0
+# Monitor Bus TJ — React (FE) + NestJS (BE) — v1.6.0
 
 Port halaman tunggal `mqtt-live-7b-browser.html` (v13.26) menjadi aplikasi
 terpisah: frontend React + Vite + TypeScript, backend NestJS + TypeScript.
 **File HTML lama tidak diubah** — proyek ini hidup berdampingan dengannya.
+
+## v1.6.0 — peta Detail Bus + semua bus & lokasi saya (4 Des 2026)
+
+- Peta realtime di Detail Bus (`frontend/src/components/BusDetailMap.tsx`):
+  garis rute bus itu + posisi bus live, di antara kotak info dan daftar
+  "Kedatangan Bus". Garis = polyline per arah dari `GET /v2/route/:id`
+  (Google Encoded Polyline presisi 5 — terverifikasi sampel 7B: inbound
+  348 titik, median halte→garis 4 m); arah dipilih dari klasifikasi
+  urutan halte live; bila arah tidak dapat dipastikan, garis tidak tampil
+  (bukan tebakan). Fallback: garis lurus antar halte, dilabeli jujur.
+  Fit sekali saat dibuka + tombol "Pusatkan ke bus", tanpa auto-follow.
+- Peta Mode developer: fetch SEMUA bus (bukan hanya yang lewat patokan)
+  + lokasi saya realtime (watchPosition, titik biru + lingkaran akurasi +
+  tombol "Lokasi saya" dengan follow; geser manual mematikan follow).
+  Fetch topik sesuai zoom/pusat peta (radius terukur: R1=9, R2=25, R3=42
+  topik; zoom ≤10 pakai topik rute 61 rute seed); cap store 2000 saat
+  Peta aktif, render cap 300 bus terdekat dari pusat.
+- Patokan efektif mode peta (keputusan Abdul 4 Des 2026): HANYA saat Mode
+  developer + Peta aktif, patokan bukan Mampang Prapatan melainkan lokasi
+  saya (bila follow aktif) atau pusat peta (nama halte bila tepat di
+  atas halte); patokan tersimpan tidak ditimpa — keluar dari Peta atau
+  matikan Mode developer, patokan kembali ke yang tersimpan.
+- Tes: FE 158/158 (termasuk decode polyline sampel 7B nyata, viewport,
+  cap store, BusDetailMap), BE 15/15 (termasuk radius viewport); build web + single-file bersih.
 
 ## v1.2.0 — format inbound/outbound (27 Okt 2026)
 
