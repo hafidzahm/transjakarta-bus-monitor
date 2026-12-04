@@ -11,10 +11,16 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-SDK="${ANDROID_SDK:-${ANDROID_SDK_ROOT:-$HOME/workspace/tools/android-sdk-manual/sdk}}"
+SDK="${ANDROID_SDK:-${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/workspace/tools/android-sdk-manual/sdk}}}"
 BT="$SDK/build-tools/34.0.0"
 JDK="${JDK_HOME:-${JAVA_HOME:-$HOME/workspace/tools/jdk-17.0.21+9}}"
 export PATH="$JDK/bin:$PATH"
+
+if [ ! -f "$SDK/platforms/android-34/android.jar" ]; then
+  echo "ERROR: android.jar tidak ditemukan di $SDK/platforms/android-34/android.jar"
+  echo "  ANDROID_SDK=${ANDROID_SDK:-} ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-} ANDROID_HOME=${ANDROID_HOME:-}"
+  exit 1
+fi
 
 FE_DIST="$ROOT/frontend/dist"
 WWW="$SCRIPT_DIR/assets/www"
