@@ -56,7 +56,7 @@ import { RouteDirectionsPanel } from "./components/RouteDirections";
 import { RefSearch } from "./components/RefSearch";
 import { RouteSearch } from "./components/RouteSearch";
 import { CorridorPicker } from "./components/CorridorPicker";
-import { corridorCenter, corridorLong, corridorRouteLines, corridorStops } from "./lib/corridors";
+import { corridorCenter, corridorLong, corridorRouteLines, corridorStops, halteMapLines, halteMapStops } from "./lib/corridors";
 import { resolveInitialView } from "./lib/viewMode";
 import { SearchCarousel } from "./components/SearchCarousel";
 
@@ -783,6 +783,21 @@ export function App() {
   const corridorLineColor = useMemo(
     () => `#${selectedCorridorDetail?.color || "1BAC47"}`,
     [selectedCorridorDetail],
+  );
+
+  // Peta Halte opsi B (issue #3, keputusan Abdul 5 Des 2026): patokan
+  // + SEMUA halte di sepanjang rute-rute patokan + garis tiap rute
+  // (satu warna per rute). Data dari routeDetailsById (sudah dimuat di
+  // latar belakang, tanpa API call baru); garis/halte muncul progresif
+  // seiring detail tiba. Rute yang detailnya gagal -> tidak ada
+  // garis/haltenya (jujur, tanpa data karangan).
+  const refStopStops = useMemo(
+    () => halteMapStops(refStop, routeDetailsById, stopList),
+    [refStop, routeDetailsById, stopList],
+  );
+  const refStopLines = useMemo(
+    () => halteMapLines(refStop, routeDetailsById),
+    [refStop, routeDetailsById],
   );
 
   const lookupCode = useCallback(
@@ -1619,17 +1634,22 @@ export function App() {
                   Abdul 4 Des 2026, "kaya di halaman detail bus"):
                   menempel di atas daftar, daftar tetap di bawah.
                   Hanya mode patokan (bukan mode Rute) dan hanya
-                  tampilan Daftar. Bus = rows, halte = patokan saja;
-                  tanpa garis rute, tanpa follow/"Jadikan patokan". */}
+                  tampilan Daftar. Bus = rows.
+                  v1.9.0 (issue #3, opsi B): halte = patokan + SEMUA
+                  halte di sepanjang rute-rute patokan + garis tiap
+                  rute (satu warna per rute); tanpa follow/"Jadikan
+                  patokan"; fit tetap patokan + bus. */}
               {!isRouteMode && (
                 <LiveMap
                   scope="refStop"
                   buses={rows}
-                  stops={[refStop]}
+                  stops={refStopStops}
                   refStop={refStop}
                   savedRefStop={refStop}
                   now={now}
                   theme={theme}
+                  routeLines={refStopLines.lines}
+                  routeLineColors={refStopLines.colors}
                   onViewportChange={handleViewportChange}
                   onMyLocationChange={handleMyLocationChange}
                   onSelectBus={openDetail}

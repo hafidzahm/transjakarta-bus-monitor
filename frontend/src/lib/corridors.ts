@@ -115,3 +115,55 @@ export function routeLineFeatures(
   }
   return features;
 }
+
+// Peta Halte opsi B (issue #3, keputusan Abdul 5 Des 2026): halte
+// patokan + SEMUA halte di sepanjang rute-rute patokan + garisnya.
+// Halte: union corridorStops(detail) tiap rute patokan (dedupe per
+// kode, kemunculan pertama menang — urutan rute seed, halte urutan
+// rute), diperkaya routes/type dari seed (pola corridorStopsList di
+// App). Patokan sendiri selalu pertama (sudah termasuk di union bila
+// ada di salah satu rutenya, tapi dipastikan di sini). Rute yang
+// detailnya belum ada/gagal -> dilewati (tanpa data karangan).
+export function halteMapStops(
+  refStop: SeedStop,
+  details: Record<string, RouteDetail>,
+  stopList: SeedStop[],
+): SeedStop[] {
+  const seedByCode = new Map(stopList.map((s) => [s.code, s]));
+  const out: SeedStop[] = [];
+  const seen = new Set<string>();
+  const push = (s: SeedStop) => {
+    if (seen.has(s.code)) return;
+    seen.add(s.code);
+    const seed = seedByCode.get(s.code);
+    out.push(seed && seed.routes ? { ...s, routes: seed.routes, type: seed.type ?? s.type } : s);
+  };
+  push(refStop);
+  for (const r of refStop.routes || []) {
+    const d = details[r];
+    if (!d) continue;
+    for (const s of corridorStops(d)) push(s);
+  }
+  return out;
+}
+
+// Garis peta Halte opsi B: satu garis per arah tiap rute patokan yang
+// detailnya ada + satu warna per garis (warna rute itu). Rute yang
+// detailnya gagal/tidak ada -> tidak ada garisnya (jujur).
+export function halteMapLines(
+  refStop: SeedStop,
+  details: Record<string, RouteDetail>,
+): { lines: LngLat[][]; colors: string[] } {
+  const lines: LngLat[][] = [];
+  const colors: string[] = [];
+  for (const r of refStop.routes || []) {
+    const d = details[r];
+    if (!d) continue;
+    const color = `#${d.color || "1BAC47"}`;
+    for (const line of corridorRouteLines(d)) {
+      lines.push(line);
+      colors.push(color);
+    }
+  }
+  return { lines, colors };
+}
