@@ -142,7 +142,12 @@ body {
    hidden di wadah supaya kartu non-aktif tidak terlihat. Tombol panah
    dan titik di bawah kartu (bukan di atas daftar bus). */
 .search-carousel { overflow: hidden; }
-.search-carousel-track { display: flex; transition: transform 250ms ease-in-out; }
+/* v1.9.0 — align-items flex-start: slide pendek tidak ikut ketarik
+   setinggi slide tertinggi (kartu Koridor lama dengan 13 chip sempat
+   membuat kartu Halte/Rute ikut tinggi — laporan Abdul 22:10 WIB).
+   Tiap slide setinggi kontennya sendiri; track tetap setinggi slide
+   tertinggi, tapi kartu lain tidak meregang. */
+.search-carousel-track { display: flex; align-items: flex-start; transition: transform 250ms ease-in-out; }
 .search-carousel-slide { flex: 0 0 100%; min-width: 0; }
 .search-carousel-nav { display: flex; align-items: center; justify-content: center; gap: var(--space-xs); margin-top: var(--space-sm); }
 .search-carousel-dots { display: flex; gap: 8px; }
@@ -413,9 +418,10 @@ body {
 .live-map { height: 520px; border-radius: 16px; border: 1px solid var(--color-neutral-200); overflow: hidden; background: var(--color-neutral-100); }
 @media (max-width: 700px) { .live-map { height: 420px; } }
 /* v1.8.0 — peta patokan menempel di Daftar: lebih pendek, sama seperti
-   peta Detail Bus (320/260 px), supaya daftar tetap terlihat. */
-.ref-stop-map .live-map { height: 320px; }
-@media (max-width: 700px) { .ref-stop-map .live-map { height: 260px; } }
+   peta Detail Bus (320/260 px), supaya daftar tetap terlihat.
+   v1.9.0 — dipakai juga peta koridor (scope corridor). */
+.embedded-map .live-map { height: 320px; }
+@media (max-width: 700px) { .embedded-map .live-map { height: 260px; } }
 .live-map .maplibre-ctrl-group { background: var(--color-surface); }
 .live-map .maplibre-ctrl-group button { background: var(--color-surface); }
 .live-map .maplibre-ctrl-attrib { background: var(--color-surface); color: var(--color-neutral-700); font-size: 11px; }

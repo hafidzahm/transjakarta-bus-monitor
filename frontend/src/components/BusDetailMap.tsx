@@ -21,7 +21,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
 import type { BusRecord } from "../lib/bus";
 import { stopCardInfo, type StopCardInfo, type UpcomingStop } from "../lib/busDetail";
-import { MAP_STYLE_URL, type AppTheme } from "../lib/mapStyle";
+import { candidateStyleValue, isStyleFetchError, styleCandidates, type AppTheme } from "../lib/mapStyle";
 import { decodePolyline, straightLineCoords, type LngLat } from "../lib/polyline";
 import {
   classifyBusDirection,
@@ -107,7 +107,7 @@ type MapLibreMap = {
   getLayer: (id: string) => unknown;
   removeLayer: (id: string) => void;
   removeSource: (id: string) => void;
-  setStyle: (s: string) => void;
+  setStyle: (s: string | object) => void;
   flyTo: (o: unknown) => void;
   fitBounds: (b: unknown, o?: unknown) => void;
   remove: () => void;
@@ -135,6 +135,57 @@ export function BusDetailMap({ bus, theme, upcoming, refCode, now, onShowInList 
   const [detail, setDetail] = useState<RouteDetail | null>(null);
   const [mapError, setMapError] = useState("");
   const [mapReady, setMapReady] = useState(false);
+  // Rantai fallback style (v1.9.0 revisi 5 Des 2026 — sama seperti
+  // LiveMap: OpenFreeMap -> CARTO -> gaya lokal; lihat lib/mapStyle.ts).
+  const [styleIdx, setStyleIdx] = useState(0);
+  const styleIdxRef = useRef(0);
+  const styleLoadTimerRef = useRef<number | null>(null);
+  const styleLoadedRef = useRef(false);
+  const themeRef = useRef(theme);
+  const clearLoadTimer = () => {
+    if (styleLoadTimerRef.current !== null) {
+      window.clearTimeout(styleLoadTimerRef.current);
+      styleLoadTimerRef.current = null;
+    }
+  };
+  const advanceStyle = (map: MapLibreMap, lastMsg: string) => {
+    const cands = styleCandidates(themeRef.current);
+    const next = styleIdxRef.current + 1;
+    if (next >= cands.length) {
+      setMapError(lastMsg);
+      return;
+    }
+    styleIdxRef.current = next;
+    setStyleIdx(next);
+    styleLoadedRef.current = false;
+    setMapError("");
+    map.setStyle(candidateStyleValue(cands[next]));
+    scheduleLoadTimer();
+  };
+  const scheduleLoadTimer = () => {
+    clearLoadTimer();
+    styleLoadTimerRef.current = window.setTimeout(() => {
+      if (!styleLoadedRef.current && mapRef.current)
+        advanceStyle(mapRef.current, "Peta tidak termuat: style tidak kunjung dimuat (timeout 15 dtk).");
+    }, 15000);
+  };
+  const markStyleLoaded = () => {
+    if (styleLoadedRef.current) return;
+    styleLoadedRef.current = true;
+    clearLoadTimer();
+    setMapError("");
+    setMapReady(true);
+  };
+  const retryStyle = () => {
+    const map = mapRef.current;
+    if (!map) return;
+    styleIdxRef.current = 0;
+    setStyleIdx(0);
+    styleLoadedRef.current = false;
+    setMapError("");
+    map.setStyle(candidateStyleValue(styleCandidates(themeRef.current)[0]));
+    scheduleLoadTimer();
+  };
   // v1.7.0 — halte yang diklik di peta (identitas = kode + indeks di
   // arah, karena kode bisa muncul 2x di rute loop).
   const [selStop, setSelStop] = useState<{ code: string; index: number } | null>(null);
@@ -220,12 +271,13 @@ export function BusDetailMap({ bus, theme, upcoming, refCode, now, onShowInList 
         if (cancelled || !containerRef.current) return;
         const m = new ml.Map({
           container: containerRef.current,
-          style: MAP_STYLE_URL[theme],
+          style: candidateStyleValue(styleCandidates(theme)[0]),
           center: bus.lon !== undefined && bus.lat !== undefined ? [bus.lon, bus.lat] : [106.825685, -6.242748],
           zoom: 13,
           }) as unknown as MapLibreMap;
         map = m;
         mapRef.current = m;
+        scheduleLoadTimer();
         m.addControl(new ml.NavigationControl({ visualizePitch: false }), "top-right");
         // v1.7.0 — klik halte: buka kartu detail singkat. Layer sentuh
         // transparan "detail-stops-hit" dibuat di effect garis; handler
@@ -243,11 +295,22 @@ export function BusDetailMap({ bus, theme, upcoming, refCode, now, onShowInList 
           m.getCanvas().style.cursor = "";
         });
         m.on("load", () => {
-          if (!cancelled) setMapReady(true);
+          if (!cancelled) markStyleLoaded();
+        });
+        // "style.load" menandai juga setStyle hasil fallback/ganti tema
+        // selesai dimuat ("load" tidak selalu terulang setelah setStyle).
+        m.on("style.load", () => {
+          if (!cancelled) markStyleLoaded();
         });
         m.on("error", (e: { error?: { message?: string } }) => {
           const msg = e?.error?.message || "";
-          if (msg) setMapError(msg);
+          if (!msg) return;
+          // Hanya gagal ambil style yang memajukan rantai fallback;
+          // error tile/sprite/glyph diabaikan (peta tetap jalan).
+          const cur = styleCandidates(themeRef.current)[styleIdxRef.current];
+          if (cur?.kind === "url" && isStyleFetchError(msg, cur.url)) {
+            advanceStyle(m, msg);
+          }
         });
       } catch (e) {
         if (!cancelled) setMapError("Peta gagal dibuka: " + (e as Error).message);
@@ -255,6 +318,7 @@ export function BusDetailMap({ bus, theme, upcoming, refCode, now, onShowInList 
     })();
     return () => {
       cancelled = true;
+      clearLoadTimer();
       try {
         markerRef.current?.remove();
         markerRef.current = null;
@@ -268,11 +332,17 @@ export function BusDetailMap({ bus, theme, upcoming, refCode, now, onShowInList 
   }, [routeState]);
 
   // Ganti tema -> ganti style peta (layer ditambah ulang di effect garis).
-  const themeRef = useRef(theme);
+  // Rantai fallback ikut di-reset ke style utama tema baru.
   useEffect(() => {
     if (themeRef.current === theme) return;
     themeRef.current = theme;
-    mapRef.current?.setStyle(MAP_STYLE_URL[theme]);
+    const map = mapRef.current;
+    if (!map) return;
+    styleIdxRef.current = 0;
+    setStyleIdx(0);
+    styleLoadedRef.current = false;
+    map.setStyle(candidateStyleValue(styleCandidates(theme)[0]));
+    scheduleLoadTimer();
   }, [theme]);
 
   // Garis rute + halte arah: (tambah ulang setelah setStyle, karena
@@ -371,7 +441,7 @@ export function BusDetailMap({ bus, theme, upcoming, refCode, now, onShowInList 
       }
     };
     void apply();
-  }, [mapReady, line, chosen, routeColor, theme]);
+  }, [mapReady, line, chosen, routeColor, theme, styleIdx]);
 
   // v1.7.0 — cincin penanda halte terpilih (tambah ulang setelah
   // setStyle, sama seperti garis; dihapus bila kartu ditutup).
@@ -474,7 +544,10 @@ export function BusDetailMap({ bus, theme, upcoming, refCode, now, onShowInList 
           <div ref={containerRef} className="bus-detail-map" role="application" aria-label={`Peta rute bus ${bus.route} ${bus.bodyNo || ""}`} />
           {mapError && (
             <p className="small live-map-error" role="alert">
-              Peta tidak termuat ({mapError}). Daftar kedatangan di bawah tetap bisa dipakai.
+              Peta tidak termuat ({mapError}). Daftar kedatangan di bawah tetap bisa dipakai.{" "}
+              <button type="button" className="btn" onClick={retryStyle}>
+                Coba lagi
+              </button>
             </p>
           )}
           <div className="btn-row live-map-actions">

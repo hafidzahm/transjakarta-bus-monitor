@@ -1,8 +1,90 @@
-# Monitor Bus TJ — React (FE) + NestJS (BE) — v1.8.0
+# Monitor Bus TJ — React (FE) + NestJS (BE) — v1.9.0
 
 Port halaman tunggal `mqtt-live-7b-browser.html` (v13.26) menjadi aplikasi
 terpisah: frontend React + Vite + TypeScript, backend NestJS + TypeScript.
 **File HTML lama tidak diubah** — proyek ini hidup berdampingan dengannya.
+
+## v1.9.0 — slide Koridor + 220 halte koridor 1–13 di pencarian (4 Des 2026)
+
+- Slide ketiga "Koridor" di carousel kartu pencarian (Halte / Rute /
+  Koridor, keputusan Abdul 21:49 WIB): atasnya pemilih koridor 1–13
+  (dropdown seperti pencarian Rute/Halte — revisi 22:10 WIB: 13 chip
+  bertumpuk membuat kartu Koridor sangat tinggi dan slide Halte/Rute
+  ikut ketarik tinggi karena track carousel flex; plus
+  `align-items: flex-start` di track supaya slide pendek tidak lagi
+  ikut meregang), di bawahnya peta live koridor yang dipilih — halte
+  koridor + bus live rute UTAMA koridor itu saja (bukan varian
+  6A/6B/6K) + **garis rute per arah** (warna rute, decode polyline
+  API; fallback garis lurus antar halte bila polyline kosong —
+  revisi 22:14 WIB atas permintaan Abdul). Topik MQTT = rute utama
+  saja (mekanisme sama dengan mode Rute); tanpa daftar bus di bawah
+  map, tanpa tombol "Jadikan patokan", tanpa follow lokasi. Kamera
+  fit ke halte + bus koridor sekali saat dipilih / koridor berubah
+  (plus sekali saat bus live pertama muncul); tombol "Pusatkan ke
+  Koridor N" mengembalikan bingkai itu. Baris ETA di kartu bus
+  disembunyikan di mode koridor (ETA ke titik tengah koridor tidak
+  bermakna). LiveMap kini punya scope `"corridor"` (selain `"all"` /
+  `"refStop"`); kelas wrapper ringkas diganti `.embedded-map`.
+- **Bug 22:13 WIB (ditemukan dari screenshot Abdul):** bila
+  `tjView="map"` tersimpan (peta dev Mode developer), cabang view
+  `"map"` dicek SEBELUM cabang koridor — peta koridor tertelan peta
+  dev dan menampilkan SEMUA 403 halte (Velodrome H00258P, koridor 4,
+  muncul di peta Koridor 6; bus tetap rute 6 saja karena topik sudah
+  koridor). Perbaikan: cabang koridor mendahului view `"map"` —
+  peta koridor adalah isi mode Koridor, view tidak berlaku di sana.
+  Diverifikasi Playwright dengan `tjView="map"` tersimpan (tetap
+  "0 bus · 19 halte di peta", tanpa tombol "Lokasi saya").
+- Pencarian halte kini lengkap koridor 1–13: seed 183 → **403 halte**
+  (generator baru `frontend/scripts/fetch-corridor-seeds.mjs`,
+  `npm run seeds:corridors`). 220 halte baru dari `GET /v2/route/{1..13}`;
+  `routes` tiap halte diverifikasi ke file rute-nya sendiri (81 file)
+  — array `routes` mentah objek halte API terbukti berisi rute hantu
+  ("1" di Rawa Barat/Pasar Santa/Petamburan, "6B" di Kuningan) dan
+  tidak dipakai. Koreksi v1.7.0: "6B" dihapus dari H00043P Kuningan
+  (file 6B "via Semanggi" tidak memuat Kuningan; yang benar 6A).
+  Tanjung Duren (H00210S/H00211S), Petamburan (H00036C), dan Bundaran
+  HI Astra (H00022P) kini ketemu di pencarian.
+- Tes: FE 185/185 (termasuk 10 tes baru: koridor, CorridorPicker
+  dropdown, `searchCorridors`, `corridorRouteLines`, LiveMap scope
+  corridor, 3 nama laporan), tsc bersih; verifikasi Playwright
+  37/37 (harness sementara: marker bus + kartu bus tanpa baris ETA
+  + detail lengkap, kartu halte tanpa "Jadikan patokan"; halaman
+  utama nyata dengan intercept login + /v2/route/6: 3 kartu, 3 nama
+  laporan, dropdown koridor, tinggi carousel 178 px, peta koridor
+  19 halte + garis rute hijau (terlihat di screenshot), topik
+  koridor, kembali ke Halte; regresi `tjView="map"` tersimpan: peta
+  koridor tetap tampil 19 halte, bukan peta dev 403 halte).
+  Harness dihapus setelah tes (pola v1.8.0); skrip tes di
+  `workspace/pwcheck/test-corridor.mjs` + screenshot
+  `corridor-harness.png` / `corridor-main.png` /
+  `corridor-regression.png`.
+- **Ketahanan peta di data seluler (revisi 5 Des 2026, laporan Abdul
+  05:52 WIB):** di data seluler, fetch style OpenFreeMap gagal
+  ("AJAXError: Failed to fetch (0): .../styles/dark") dan MQTT
+  putus ("Tidak ada koneksi"); di WiFi keduanya normal. Penyebab:
+  jaringan selulernya tampak memblokir host/port itu (broker MQTT
+  hanya di port 8084 — tidak ada endpoint 443; config TJ hanya
+  mengiklankan `***REMOVED***`). Peta kini berantai
+  otomatis per tema (modul murni `lib/mapStyle.ts`): OpenFreeMap →
+  CARTO basemaps (host lain, dark-matter/positron, keduanya HTTP 200)
+  → gaya lokal minimal inline (tanpa fetch — peta tetap terbuka
+  dengan marker bus/halte + garis rute di latar polos). Rantai maju
+  hanya bila error memuat URL style yang sedang dipakai (error tile
+  diabaikan — dulu setiap error memunculkan banner); penjaga timeout
+  15 dtk memajukan rantai bila fetch menggantung; atribusi basemap
+  mengikuti provider aktif; banner error kini punya tombol "Coba
+  lagi" (reset ke style utama). Pola sama diterapkan ke BusDetailMap
+  (garis rute ditambah ulang saat styleIdx berubah). Live data di
+  seluler tetap tidak bisa dipaksa dari aplikasi bila port 8084
+  diblokir operator — aplikasi sudah me-retry MQTT selamanya
+  (backoff maks 30 dtk); pakai WiFi untuk live.
+  Revisi peta 5 Des: FE 192/192 (tes baru: rantai fallback +
+  `isStyleFetchError` + atribusi di `mapStyle.test.ts`, tombol
+  "Coba lagi" di LiveMap/BusDetailMap); Playwright
+  `test-map-fallback.mjs` 13/13 (OFM gagal → CARTO; OFM+CARTO gagal
+  → gaya lokal; OFM menggantung → timeout 15 dtk → CARTO; tanpa
+  banner, tanpa pageerror) + tes koridor halaman utama & regresi
+  22/22 lolos ulang.
 
 ## v1.8.0 — peta halte patokan menempel di Daftar (4 Des 2026)
 

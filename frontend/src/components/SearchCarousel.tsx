@@ -1,18 +1,17 @@
 import { Children, useRef, type ReactNode } from "react";
 
-// Carousel kartu pencarian (v1.3.0): Halte <-> Rute, geser loop.
-// - Geser sentuh kiri/kanan memindahkan kartu aktif; karena hanya 2
-//   kartu, loop = bolak-balik tanpa ujung buntu (dari Rute geser kiri
-//   kembali ke Halte, dari Halte geser kanan ke Rute).
+// Carousel kartu pencarian (v1.3.0): Halte <-> Rute <-> Koridor, geser loop.
+// - Geser sentuh kiri/kanan memindahkan kartu aktif; loop = bolak-balik
+//   tanpa ujung buntu (dari Koridor geser kiri kembali ke Halte).
 // - Ambang geser 50 px, supaya geser kecil saat scroll vertikal tidak
 //   memindahkan kartu.
 // - v1.3.2 — tombol panah ◀ ▶ DIHAPUS atas perintah Abdul 21:03 WIB
 //   (screenshot: kedua panah dicoret hijau). Selain swipe, yang tersisa
 //   hanya titik indikator ● ○ yang bisa diketuk untuk pindah kartu —
-//   supaya pengguna tetap tahu ada 2 kartu dan tetap bisa pindah
-//   tanpa sentuh (tanpa titik pun, kartu Rute bisa tidak ditemukan).
-// - Komponen ini HANYA memindahkan kartu; mode daftar (halte/rute)
-//   ditentukan App dari kartu aktif + rute terpilih.
+//   supaya pengguna tetap tahu ada 3 kartu dan tetap bisa pindah
+//   tanpa sentuh (tanpa titik pun, kartu Rute/Koridor bisa tidak ditemukan).
+// - Komponen ini HANYA memindahkan kartu; mode daftar (halte/rute/
+//   koridor) ditentukan App dari kartu aktif + rute/koridor terpilih.
 export function swipeNextIndex(current: number, count: number, deltaX: number, threshold = 50): number {
   if (deltaX <= -threshold) return (current + 1) % count;
   if (deltaX >= threshold) return (current - 1 + count) % count;

@@ -58,10 +58,20 @@ function bus(partial: Partial<BusRecord>): BusRecord {
 }
 
 describe("seed data", () => {
-  it("183 halte dan 61 rute dari halaman v13.26 (+ Flyover Kuningan v1.7.0)", () => {
-    expect(SEED_STOPS.length).toBe(183);
+  it("403 halte (183 halaman v13.26 + 220 koridor 1–13 v1.9.0) dan 61 rute", () => {
+    expect(SEED_STOPS.length).toBe(403);
     expect(Object.keys(ROUTE_INFO).length).toBe(61);
     expect(SEED_STOPS[0].code).toBe("H00123P");
+  });
+  it("v1.9.0 — 3 nama laporan kini ketemu di seed (dulu 'Tidak ada halte yang cocok')", () => {
+    const tanjung = searchStops("Tanjung Duren", SEED_STOPS);
+    expect(tanjung.results.map((s) => s.code)).toContain("H00210S");
+    expect(tanjung.results.map((s) => s.code)).toContain("H00211S");
+    const petamburan = searchStops("Petamburan", SEED_STOPS);
+    expect(petamburan.results[0].code).toBe("H00036C");
+    const bundaran = searchStops("Bundaran HI Astra", SEED_STOPS);
+    expect(bundaran.results[0].code).toBe("H00022P");
+    expect(bundaran.results[0].name).toBe("Bundaran HI Astra");
   });
 });
 
@@ -104,7 +114,7 @@ describe("fuzzy", () => {
   it("searchStops: kosong = urutan dataset, cap 200, skor lalu indeks", () => {
     const { results, total } = searchStops("", SEED_STOPS);
     expect(results[0].code).toBe("H00123P");
-    expect(total).toBe(183);
+    expect(total).toBe(403);
     const patra = searchStops("patra", SEED_STOPS);
     expect(patra.results.some((s) => s.name.includes("Patra"))).toBe(true);
     expect(patra.results.some((s) => s.name === "Pasar Santa")).toBe(false);
@@ -120,8 +130,11 @@ describe("fuzzy", () => {
     expect(k1.results[0].name.startsWith("Kuningan 1")).toBe(true);
     const idxLintas = k.results.findIndex((s) => s.code === "B02140P");
     expect(idxLintas).toBeGreaterThan(0);
-    // Data klaster: 6B di Kuningan, Flyover Kuningan ada.
-    expect(SEED_STOPS.find((s) => s.code === "H00043P")?.routes).toContain("6B");
+    // Data klaster: 6A di Kuningan (terverifikasi file rute 6A),
+    // Flyover Kuningan ada. v1.9.0 — "6B" di Kuningan DIHAPUS
+    // (koreksi v1.7.0: file 6B "via Semanggi" tidak memuat Kuningan).
+    expect(SEED_STOPS.find((s) => s.code === "H00043P")?.routes).toContain("6A");
+    expect(SEED_STOPS.find((s) => s.code === "H00043P")?.routes).not.toContain("6B");
     const fly = searchStops("flyover kuningan", SEED_STOPS);
     expect(fly.results[0].code).toBe("H00118P");
   });
