@@ -1470,7 +1470,30 @@ export function App() {
               onMakeRef={setRef}
             />
           ) : view === "list" ? (
-            <BusList rows={rows} emptyState={emptyState} refStop={refStop} now={now} stopListType={stopListType} dirText={dirText} routeMode={isRouteMode} onSelect={openDetail} />
+            <>
+              {/* v1.8.0 — peta halte patokan (mode normal, perintah
+                  Abdul 4 Des 2026, "kaya di halaman detail bus"):
+                  menempel di atas daftar, daftar tetap di bawah.
+                  Hanya mode patokan (bukan mode Rute) dan hanya
+                  tampilan Daftar. Bus = rows, halte = patokan saja;
+                  tanpa garis rute, tanpa follow/"Jadikan patokan". */}
+              {!isRouteMode && (
+                <LiveMap
+                  scope="refStop"
+                  buses={rows}
+                  stops={[refStop]}
+                  refStop={refStop}
+                  savedRefStop={refStop}
+                  now={now}
+                  theme={theme}
+                  onViewportChange={handleViewportChange}
+                  onMyLocationChange={handleMyLocationChange}
+                  onSelectBus={openDetail}
+                  onMakeRef={setRef}
+                />
+              )}
+              <BusList rows={rows} emptyState={emptyState} refStop={refStop} now={now} stopListType={stopListType} dirText={dirText} routeMode={isRouteMode} onSelect={openDetail} />
+            </>
           ) : (
             <BusTable rows={rows} emptyState={emptyState} refStop={refStop} hiddenCols={hiddenCols} now={now} stopListType={stopListType} dirText={dirText} routeMode={isRouteMode} onRowClick={openDetail} />
           )}
@@ -1695,7 +1718,7 @@ export function App() {
         pesan live), ETA live dari pesan, perkiraan kecepatan, atau perkiraan jadwal — bukan ETA live bila bukan dari pesan
         live. Halaman HTML v13.26 tidak diubah oleh proyek ini.
         <br />
-        Versi aplikasi: v1.7.0 (halte di peta Detail Bus bisa diklik → kartu detail singkat + tombol ke daftar kedatangan).
+        Versi aplikasi: v1.8.0 (peta halte patokan menempel di atas daftar kedatangan).
         {/* v1.2.14 — tombol Mode developer pindah ke paling bawah,
             atas klarifikasi Abdul 20:11 WIB ("tombol modenya
             maksudku"): tombol ini yang dipindah, bukan panelnya
