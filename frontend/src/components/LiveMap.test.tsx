@@ -6,7 +6,8 @@
 // patokan, tetap ada di mode semua-bus; wrapper ringkas embedded-map.
 // v1.9.0 — scope "corridor" sama: tanpa follow/Lokasi saya, tanpa
 // "Jadikan patokan" (diuji di sini), label "Pusatkan ke Koridor N"
-// + legenda "Koridor N" (tanpa awalan "Patokan:").
+// + legenda "Koridor N" (tanpa awalan "Patokan:"). Scope "route"
+// (issue #4) sama seperti koridor dengan patokan semu "Rute {kode}".
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { LiveMap } from "./LiveMap";
@@ -45,13 +46,18 @@ function bus(over: Partial<BusRecord> = {}): BusRecord {
   } as BusRecord;
 }
 
-function renderMap(scope: "all" | "refStop" | "corridor") {
-  const ref = scope === "corridor" ? { code: "6", name: "Koridor 6", lat: -6.22, lon: 106.82 } : MAMPANG;
+function renderMap(scope: "all" | "refStop" | "corridor" | "route") {
+  const ref =
+    scope === "corridor"
+      ? { code: "6", name: "Koridor 6", lat: -6.22, lon: 106.82 }
+      : scope === "route"
+        ? { code: "6K", name: "Rute 6K", lat: -6.22, lon: 106.83 }
+        : MAMPANG;
   return render(
     <LiveMap
       scope={scope}
       buses={[bus()]}
-      stops={scope === "corridor" ? [MAMPANG, { ...MAMPANG, code: "H00043P", name: "Kuningan" }] : [MAMPANG]}
+      stops={scope === "corridor" || scope === "route" ? [MAMPANG, { ...MAMPANG, code: "H00043P", name: "Kuningan" }] : [MAMPANG]}
       refStop={ref}
       savedRefStop={MAMPANG}
       now={NOW}
@@ -85,6 +91,18 @@ describe("LiveMap scope corridor (v1.9.0)", () => {
     expect(screen.queryByText("Lokasi saya")).toBeNull();
     expect(screen.getByText("Pusatkan ke Koridor 6")).toBeTruthy();
     expect(screen.getByText("Koridor 6")).toBeTruthy();
+    expect(screen.queryByText(/Patokan:/)).toBeNull();
+    expect(container.querySelector(".embedded-map")).toBeTruthy();
+    expect(screen.getByText(/1 bus · 2 halte di peta/)).toBeTruthy();
+  });
+});
+
+describe("LiveMap scope route (v1.9.0, issue #4)", () => {
+  it("mode rute: tanpa Lokasi saya, label Rute 6K, wrapper ringkas", () => {
+    const { container } = renderMap("route");
+    expect(screen.queryByText("Lokasi saya")).toBeNull();
+    expect(screen.getByText("Pusatkan ke Rute 6K")).toBeTruthy();
+    expect(screen.getByText("Rute 6K")).toBeTruthy();
     expect(screen.queryByText(/Patokan:/)).toBeNull();
     expect(container.querySelector(".embedded-map")).toBeTruthy();
     expect(screen.getByText(/1 bus · 2 halte di peta/)).toBeTruthy();

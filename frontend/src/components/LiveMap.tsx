@@ -38,6 +38,10 @@
 // (ETA ke titik tengah koridor tidak bermakna). Revisi 22:14 WIB:
 // garis rute koridor (prop routeLines) DITAMBAH atas permintaan
 // Abdul — satu garis per arah, warna rute koridor.
+// v1.9.0 (issue #4) — scope "route" (slide Rute): cermin koridor
+// untuk SATU rute (halte rute + garis + bus rute); refStop = patokan
+// semu "Rute {kode}"; tanpa baris ETA, tanpa follow/"Jadikan
+// patokan"; fit halte + bus rute.
 import { useEffect, useRef, useState } from "react";
 import { Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl } from "maplibre-gl";
 // Worker MapLibre sebagai string (?raw) -> Blob URL, BUKAN file terpisah
@@ -75,7 +79,9 @@ export interface LiveMapProps {
   // v1.9.0 — "corridor" (slide Koridor: buses=bus rute utama,
   // stops=halte koridor, tanpa follow/"Jadikan patokan", fit
   // halte+bus koridor; refStop = patokan semu "Koridor N").
-  scope?: "all" | "refStop" | "corridor";
+  // v1.9.0 (issue #4) — "route" (slide Rute: cermin koridor untuk
+  // satu rute; refStop = patokan semu "Rute {kode}").
+  scope?: "all" | "refStop" | "corridor" | "route";
   // Patokan EFEKTIF mode peta (lokasi saya / pusat peta) — dipakai
   // center awal, ETA kartu bus, legenda, tombol "Pusatkan ke".
   refStop: StopRef;
@@ -115,7 +121,7 @@ export interface LiveMapProps {
 // dari closure init).
 function applyRouteLines(
   map: MapLibreMap,
-  scope: "all" | "refStop" | "corridor",
+  scope: "all" | "refStop" | "corridor" | "route",
   lines: LngLat[][] | undefined,
   color: string,
   colors?: (string | undefined)[],
@@ -562,7 +568,7 @@ export function LiveMap({
     const map = mapRef.current;
     if (!map) return;
     const pts: [number, number][] = [];
-    if (scope === "corridor") {
+    if (scope === "corridor" || scope === "route") {
       for (const s of stops) if (s.lat !== undefined && s.lon !== undefined) pts.push([s.lon, s.lat]);
     } else if (refStop.lat !== undefined && refStop.lon !== undefined) {
       pts.push([refStop.lon, refStop.lat]);
@@ -686,7 +692,7 @@ export function LiveMap({
       <div className="small live-map-legend" aria-label="Legenda peta">
         <span><span className="live-map-legend-bus">▲</span> Bus live (panah = arah jalan)</span>
         <span><span className="live-map-legend-stop">○</span> Halte</span>
-        <span><span className="live-map-legend-ref">◎</span> {scope === "corridor" ? refStop.name : `Patokan: ${refStop.name}`}</span>
+        <span><span className="live-map-legend-ref">◎</span> {scope === "corridor" || scope === "route" ? refStop.name : `Patokan: ${refStop.name}`}</span>
         {scope === "all" && <span><span className="live-map-legend-me">●</span> Lokasi saya</span>}
       </div>
 
@@ -702,10 +708,10 @@ export function LiveMap({
           <dl className="live-map-card-rows">
             <div><dt>Tujuan</dt><dd>{(selBus.tripHead || "-").trim() || "-"}</dd></div>
             <div><dt>Halte berikut</dt><dd>{selBus.nextStop?.name || "-"}</dd></div>
-            {/* v1.9.0 — mode koridor: tanpa baris ETA (ETA ke titik
-                tengah koridor tidak bermakna; ETA ke halte ada di
-                kartu halte / daftar kedatangan). */}
-            {scope !== "corridor" && (
+            {/* v1.9.0 — mode koridor/rute: tanpa baris ETA (ETA ke
+                titik tengah koridor/rute tidak bermakna; ETA ke halte
+                ada di kartu halte / daftar kedatangan). */}
+            {scope !== "corridor" && scope !== "route" && (
               <div><dt>ETA ke {refStop.name}</dt><dd className={`eta-${etaText(selBus, refStop, now).cls}`}>{etaText(selBus, refStop, now).text}</dd></div>
             )}
             <div><dt>Kecepatan</dt><dd>{selBus.speedKmh !== undefined ? `${selBus.speedKmh.toFixed(0)} km/jam` : "-"}</dd></div>
