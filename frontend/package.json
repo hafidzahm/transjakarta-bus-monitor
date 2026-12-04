@@ -27,8 +27,9 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
+    "seeds:corridors": "node scripts/fetch-corridor-seeds.mjs",
     "build:singlefile": "VITE_DIRECT_MODE=1 SINGLEFILE=1 vite build --base ./"
   },
   "type": "module",
-  "version": "1.8.0"
+  "version": "1.9.0"
 }

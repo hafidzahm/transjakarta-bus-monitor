@@ -3,9 +3,12 @@
 // komponen menampilkan pesan error, bukan crash; init peta
 // diverifikasi lewat Playwright di Chromium). Yang diuji di sini:
 // tombol follow + entri legenda "Lokasi saya" hilang di mode
-// patokan, tetap ada di mode semua-bus; wrapper ringkas ref-stop-map.
+// patokan, tetap ada di mode semua-bus; wrapper ringkas embedded-map.
+// v1.9.0 — scope "corridor" sama: tanpa follow/Lokasi saya, tanpa
+// "Jadikan patokan" (diuji di sini), label "Pusatkan ke Koridor N"
+// + legenda "Koridor N" (tanpa awalan "Patokan:").
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { LiveMap } from "./LiveMap";
 import type { SeedStop } from "../data/seeds";
 import type { BusRecord } from "../lib/bus";
@@ -42,13 +45,14 @@ function bus(over: Partial<BusRecord> = {}): BusRecord {
   } as BusRecord;
 }
 
-function renderMap(scope: "all" | "refStop") {
+function renderMap(scope: "all" | "refStop" | "corridor") {
+  const ref = scope === "corridor" ? { code: "6", name: "Koridor 6", lat: -6.22, lon: 106.82 } : MAMPANG;
   return render(
     <LiveMap
       scope={scope}
       buses={[bus()]}
-      stops={scope === "refStop" ? [MAMPANG] : [MAMPANG]}
-      refStop={MAMPANG}
+      stops={scope === "corridor" ? [MAMPANG, { ...MAMPANG, code: "H00043P", name: "Kuningan" }] : [MAMPANG]}
+      refStop={ref}
       savedRefStop={MAMPANG}
       now={NOW}
       theme="dark"
@@ -65,12 +69,41 @@ describe("LiveMap scope refStop (v1.8.0)", () => {
     const { container } = renderMap("refStop");
     expect(screen.queryByText("Lokasi saya")).toBeNull();
     expect(screen.getByText("Pusatkan ke Mampang Prapatan")).toBeTruthy();
-    expect(container.querySelector(".ref-stop-map")).toBeTruthy();
+    expect(container.querySelector(".embedded-map")).toBeTruthy();
     expect(screen.getByText(/1 bus · 1 halte di peta/)).toBeTruthy();
   });
   it("mode semua-bus: tombol Lokasi saya + legenda tetap ada, tanpa wrapper ringkas", () => {
     const { container } = renderMap("all");
     expect(screen.getByText("Lokasi saya")).toBeTruthy();
-    expect(container.querySelector(".ref-stop-map")).toBeNull();
+    expect(container.querySelector(".embedded-map")).toBeNull();
+  });
+});
+
+describe("LiveMap scope corridor (v1.9.0)", () => {
+  it("mode koridor: tanpa Lokasi saya, label Koridor 6, wrapper ringkas", () => {
+    const { container } = renderMap("corridor");
+    expect(screen.queryByText("Lokasi saya")).toBeNull();
+    expect(screen.getByText("Pusatkan ke Koridor 6")).toBeTruthy();
+    expect(screen.getByText("Koridor 6")).toBeTruthy();
+    expect(screen.queryByText(/Patokan:/)).toBeNull();
+    expect(container.querySelector(".embedded-map")).toBeTruthy();
+    expect(screen.getByText(/1 bus · 2 halte di peta/)).toBeTruthy();
+  });
+});
+
+describe("LiveMap banner error + tombol Coba lagi (v1.9.0 revisi 5 Des 2026)", () => {
+  it("jsdom (tanpa WebGL): banner tampil dengan tombol Coba lagi; klik tidak crash", () => {
+    renderMap("refStop");
+    // Init peta gagal di jsdom -> setMapError("Peta gagal dibuka: ...").
+    expect(screen.getByText(/Peta tidak termuat/)).toBeTruthy();
+    const btn = screen.getByRole("button", { name: "Coba lagi" });
+    expect(btn).toBeTruthy();
+    // mapRef null di jsdom -> retryStyle no-op, bukan crash.
+    fireEvent.click(btn);
+    expect(screen.getByText(/Peta tidak termuat/)).toBeTruthy();
+  });
+  it("atribusi default tetap OpenFreeMap", () => {
+    renderMap("refStop");
+    expect(screen.getByText(/OpenFreeMap/)).toBeTruthy();
   });
 });
