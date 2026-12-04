@@ -1,3 +1,4 @@
+import { useRef, useState } from "react";
 import { etaCellForMinutes, type BusRecord, type StopRef } from "../lib/bus";
 import { buildUpcomingStops, formatBusType, type UpcomingCtx } from "../lib/busDetail";
 import type { AppTheme } from "../lib/mapStyle";
@@ -13,6 +14,9 @@ import { StopIcon } from "./StopIcon";
 // snapshot terakhir + lost=true bila bus sudah hilang dari store).
 // v1.6.0 — peta realtime bus ini + garis rute (BusDetailMap) di antara
 // kotak info dan daftar kedatangan, meniru peta Detail Bus TJ resmi.
+// v1.7.0 — halte di peta bisa diklik (kartu detail singkat) + tombol
+// "Lihat di daftar kedatangan" di kartu: scroll ke baris halte itu
+// dan baris berkedip 2 detik.
 // Yang SENGAJA tidak ada: tombol Beri Aspirasi (fitur TJ, tidak ada
 // tujuannya di sini) dan data penumpang (tidak ada di pesan live).
 export interface BusDetailProps {
@@ -53,6 +57,17 @@ export function BusDetail({ bus, now, refStop, stopName, stopListType, direction
   const typeText = formatBusType(bus.type);
   const headText = (bus.tripHead || "").trim().toUpperCase();
   const upcoming = buildUpcomingStops(bus, { stopName, directions, refCode: refStop.code });
+  // v1.7.0 — baris daftar yang sedang ditunjuk dari kartu halte peta:
+  // berkedip 2 detik supaya mata langsung menemukan barisnya.
+  const [flashCode, setFlashCode] = useState<string | null>(null);
+  const flashTimerRef = useRef<number | null>(null);
+  const showStopInList = (code: string) => {
+    const row = document.querySelector(`[data-stop-code="${code}"]`);
+    if (row) row.scrollIntoView({ behavior: "smooth", block: "center" });
+    setFlashCode(code);
+    if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
+    flashTimerRef.current = window.setTimeout(() => setFlashCode(null), 2000);
+  };
   return (
     <div className="bus-detail">
       <div className="bus-detail-header">
@@ -88,7 +103,7 @@ export function BusDetail({ bus, now, refStop, stopName, stopListType, direction
           )}
         </div>
       )}
-      <BusDetailMap bus={bus} theme={theme} />
+      <BusDetailMap bus={bus} theme={theme} upcoming={upcoming} refCode={refStop.code} now={now} onShowInList={showStopInList} />
       <h3 className="bus-detail-section">Kedatangan Bus</h3>
       <p className="small">
         Waktu kedatangan bus dapat bervariasi tergantung pada kondisi lalu lintas, kondisi bus, dan koneksi
@@ -99,7 +114,11 @@ export function BusDetail({ bus, now, refStop, stopName, stopListType, direction
       ) : (
         <div className="bus-detail-list">
           {upcoming.map((s, i) => (
-            <div className={`bus-detail-row${s.isRef ? " bus-detail-row-ref" : ""}`} key={`${s.code}-${i}`}>
+            <div
+              className={`bus-detail-row${s.isRef ? " bus-detail-row-ref" : ""}${flashCode && flashCode.toUpperCase() === s.code.toUpperCase() ? " bus-detail-row-flash" : ""}`}
+              key={`${s.code}-${i}`}
+              data-stop-code={s.code}
+            >
               <div className="bus-detail-stop">
                 <StopIcon type={stopTypeOf({ code: s.code }, stopListType)} />
                 <span className="bus-detail-stop-name">{s.name}</span>

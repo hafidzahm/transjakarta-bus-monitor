@@ -386,6 +386,13 @@ body {
   border-radius: 16px; box-shadow: var(--elevation-1); padding: 12px 16px;
 }
 .bus-detail-row-ref { border-color: var(--color-live); }
+/* v1.7.0 — baris daftar yang ditunjuk dari kartu halte peta: kedip
+   halus 2 detik (class dihapus BusDetail via timeout). */
+.bus-detail-row-flash { animation: bus-detail-flash 0.5s ease-in-out 4; }
+@keyframes bus-detail-flash {
+  0%, 100% { border-color: var(--color-neutral-200); }
+  50% { border-color: var(--color-live); box-shadow: 0 0 0 3px var(--color-live-soft, rgba(34, 197, 94, 0.25)); }
+}
 .bus-detail-stop { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; flex: 1 1 auto; min-width: 0; }
 .bus-detail-stop-name { font-weight: 600; overflow-wrap: break-word; min-width: 0; }
 .bus-detail-ref-tag {
@@ -433,7 +440,7 @@ body {
 }
 
 /* v1.6.0 — Peta Detail Bus (garis rute + posisi bus). */
-.bus-detail-map-wrap { margin: var(--space-sm) 0; }
+.bus-detail-map-wrap { margin: var(--space-sm) 0; position: relative; /* v1.7.0 — jangkar kartu halte */ }
 .bus-detail-map { height: 320px; border-radius: 16px; border: 1px solid var(--color-neutral-200); overflow: hidden; background: var(--color-neutral-100); }
 @media (max-width: 700px) { .bus-detail-map { height: 260px; } }
 .bus-detail-map .maplibre-ctrl-group { background: var(--color-surface); }

@@ -113,7 +113,7 @@ describe("BusDetailMap (komponen)", () => {
 
   it("memuat peta rute dulu, lalu label sumber /v2/route + arah inbound", async () => {
     mockedRoute.mockResolvedValue({ route: { route_short_name: "7B" }, inbound: detail7B(true).directions[0], outbound: detail7B(true).directions[1] } as never);
-    render(<BusDetailMap bus={bus({})} theme="dark" />);
+    render(<BusDetailMap bus={bus({})} theme="dark" upcoming={[]} refCode="H00123P" now={1000} />);
     expect(screen.getByText("Memuat peta rute…")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText(/Garis rute: Inbound/)).toBeInTheDocument());
     expect(screen.getByText(/sumber \/v2\/route/)).toBeInTheDocument();
@@ -122,13 +122,13 @@ describe("BusDetailMap (komponen)", () => {
 
   it("polyline kosong -> label garis lurus yang jujur", async () => {
     mockedRoute.mockResolvedValue({ route: { route_short_name: "7B" }, inbound: detail7B(false).directions[0], outbound: detail7B(false).directions[1] } as never);
-    render(<BusDetailMap bus={bus({})} theme="dark" />);
+    render(<BusDetailMap bus={bus({})} theme="dark" upcoming={[]} refCode="H00123P" now={1000} />);
     await waitFor(() => expect(screen.getByText(/Garis lurus antar halte/)).toBeInTheDocument());
   });
 
   it("fetch rute gagal -> catatan jujur, bukan garis karangan", async () => {
     mockedRoute.mockRejectedValue(new Error("gagal"));
-    render(<BusDetailMap bus={bus({})} theme="dark" />);
+    render(<BusDetailMap bus={bus({})} theme="dark" upcoming={[]} refCode="H00123P" now={1000} />);
     await waitFor(() => expect(screen.getByText(/Detail rute tidak tersedia/)).toBeInTheDocument());
   });
 });

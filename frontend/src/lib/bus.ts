@@ -476,8 +476,15 @@ export function fuzzyScore(q: string, text: string): number {
 }
 
 // Kode halte: substring saja, TANPA fuzzy. Fuzzy hanya untuk nama.
+// v1.7.0 — peringkat nama: persis (-2) lalu awalan (-1) sebelum
+// substring (0). Sebelumnya semua nama yang mengandung query seri
+// di 0 dan diputus indeks seed — "Kuningan" (H00043P, indeks 168)
+// terkubur di bawah "Lintas Atas Kuningan Mampang" (indeks 2).
 export function stopMatchScore(q: string, s: SeedStop): number {
   if (!q) return 0;
+  const name = s.name.toLowerCase();
+  if (name === q) return -2;
+  if (name.startsWith(q)) return -1;
   const codeScore = s.code.toLowerCase().includes(q) ? 0 : Infinity;
   return Math.min(codeScore, fuzzyScore(q, s.name));
 }
