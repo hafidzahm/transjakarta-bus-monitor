@@ -23,11 +23,11 @@ export class TjController {
 
   @Post("topics")
   async topics(
-    @Body() body: { latitude: number; longitude: number; routes?: string[]; areaLevel?: AreaLevel },
+    @Body() body: { latitude: number; longitude: number; routes?: string[]; areaLevel?: AreaLevel; radius?: number },
   ) {
     const areaLevel: AreaLevel =
       body.areaLevel === 1 || body.areaLevel === 3 ? body.areaLevel : 2;
-    return this.tj.getTopics(body.latitude, body.longitude, body.routes, areaLevel);
+    return this.tj.getTopics(body.latitude, body.longitude, body.routes, areaLevel, body.radius);
   }
 
   @Get("stops/:code")

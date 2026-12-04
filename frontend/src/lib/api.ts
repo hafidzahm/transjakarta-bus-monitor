@@ -41,7 +41,7 @@ const backendApi = {
   health: () => req<{ ok: boolean }>("/health"),
   config: () => req<ConfigResponse>("/config"),
   seeds: () => req<SeedsResponse>("/seeds"),
-  topics: (body: { latitude: number; longitude: number; routes?: string[]; areaLevel?: number }) =>
+  topics: (body: { latitude: number; longitude: number; routes?: string[]; areaLevel?: number; radius?: number }) =>
     req<TopicsResponse>("/topics", { method: "POST", body: JSON.stringify(body) }),
   stop: (code: string) => req<Record<string, unknown>>("/stops/" + encodeURIComponent(code)),
   nearby: (latitude: number, longitude: number, radius = 10) =>
@@ -58,7 +58,7 @@ const directApi = {
   health: async () => ({ ok: true }),
   config: () => tjDirect.config(),
   seeds: async (): Promise<SeedsResponse> => ({ stops: SEED_STOPS, routes: ROUTE_INFO }),
-  topics: (body: { latitude: number; longitude: number; routes?: string[]; areaLevel?: number }) =>
+  topics: (body: { latitude: number; longitude: number; routes?: string[]; areaLevel?: number; radius?: number }) =>
     tjDirect.topics(body) as Promise<TopicsResponse>,
   stop: (code: string) => tjDirect.stop(code) as Promise<Record<string, unknown>>,
   nearby: (latitude: number, longitude: number, radius = 10) =>

@@ -355,6 +355,19 @@ describe("BusStore", () => {
     expect(store.etaKeyStats.get("H00123P")?.count).toBe(1);
     expect(store.etaKeyStats.get("H00049P")?.lastValue).toBe(4);
   });
+  it("v1.6.0 — setMaxBuses: naik ke 2000 menahan lebih banyak bus; turun ke 200 langsung menggusur yang terlama", () => {
+    const store = new BusStore();
+    store.setMaxBuses(2000);
+    for (let i = 0; i < 300; i++) {
+      store.addPayload(JSON.stringify({ bus_body_no: "BX" + i, route_code: "7B", timestamp: 2000 + i }), 3000);
+    }
+    expect(store.buses.size).toBe(300);
+    store.setMaxBuses(200);
+    expect(store.buses.size).toBe(200);
+    // Yang bertahan = 200 bus terbaru (timestamp terbesar).
+    expect(store.buses.has("BX299")).toBe(true);
+    expect(store.buses.has("BX0")).toBe(false);
+  });
 });
 
 describe("topik & reconnect", () => {

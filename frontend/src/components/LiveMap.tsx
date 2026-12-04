@@ -12,6 +12,14 @@
 //   ada), tombol "Jadikan patokan" memanggil onMakeRef.
 // - Data HANYA dari props (store + stopList + filter yang sama dengan
 //   Daftar); tidak ada fetch/MQTT baru di sini.
+// v1.6.0 — semua bus + lokasi saya (hanya saat Mode developer + Peta
+// aktif, keputusan Abdul 4 Des 2026): App mengirim SEMUA bus store
+// (bukan rows patokan) + LiveMap melaporkan viewport (moveend/zoomend,
+// debounce 500 ms) supaya App fetch topik sesuai zoom; lokasi saya
+// lewat watchPosition (titik biru + lingkaran akurasi + follow).
+// refStop di sini = PATOKAN EFEKTIF mode peta (lokasi saya / pusat
+// peta), BUKAN patokan tersimpan — yang tersimpan ada di savedRefStop
+// dan hanya dipakai tombol "Jadikan patokan".
 import { useEffect, useRef, useState } from "react";
 import { Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl } from "maplibre-gl";
 // Worker MapLibre sebagai string (?raw) -> Blob URL, BUKAN file terpisah
@@ -26,6 +34,8 @@ import type { SeedStop } from "../data/seeds";
 import { ageLabel, etaCell, type BusRecord, type StopRef } from "../lib/bus";
 import { MAP_STYLE_URL, type AppTheme } from "../lib/mapStyle";
 import { countStopsWithoutCoords, nearestBusesForStop, stopsToGeoJSON } from "../lib/mapData";
+import { circlePolygon, type MapBounds, type MapViewportReport } from "../lib/mapViewport";
+import { useMyLocation, type MyLocation } from "../lib/useMyLocation";
 import { routeBadge } from "./busCells";
 
 let workerBlobUrl: string | null = null;
@@ -39,9 +49,22 @@ try {
 export interface LiveMapProps {
   buses: BusRecord[];
   stops: SeedStop[];
+  // Patokan EFEKTIF mode peta (lokasi saya / pusat peta) — dipakai
+  // center awal, ETA kartu bus, legenda, tombol "Pusatkan ke".
   refStop: StopRef;
+  // Patokan TERSIMPAN (Mampang bila belum diganti) — hanya untuk
+  // tombol "Jadikan patokan" (banding + penanda "Ini patokan saat ini").
+  savedRefStop: StopRef;
   now: number;
   theme: AppTheme;
+  // Total bus di viewport sebelum cap render (untuk catatan "menampilkan
+  // 300 terdekat dari N"). Bila tidak diisi, dianggap = buses.length.
+  totalInViewport?: number;
+  mapCap?: number;
+  onViewportChange: (v: MapViewportReport) => void;
+  // Lokasi saya + apakah sedang diikuti (follow). App memakai follow
+  // untuk patokan efektif: lokasi hanya jadi patokan bila diikuti.
+  onMyLocationChange: (loc: MyLocation | null, following: boolean) => void;
   onSelectBus: (b: BusRecord) => void;
   onMakeRef: (s: SeedStop) => void;
 }
@@ -56,18 +79,63 @@ function etaText(b: BusRecord, ref: StopRef, now: number): { text: string; cls: 
   return { text: "-", cls: "plain" };
 }
 
-export function LiveMap({ buses, stops, refStop, now, theme, onSelectBus, onMakeRef }: LiveMapProps) {
+export function LiveMap({
+  buses,
+  stops,
+  refStop,
+  savedRefStop,
+  now,
+  theme,
+  totalInViewport,
+  mapCap = 300,
+  onViewportChange,
+  onMyLocationChange,
+  onSelectBus,
+  onMakeRef,
+}: LiveMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const markersRef = useRef(new Map<string, Marker>());
+  const myLocMarkerRef = useRef<Marker | null>(null);
+  const viewportTimerRef = useRef<number | null>(null);
   const [mapReady, setMapReady] = useState(false);
   const [mapError, setMapError] = useState("");
   const [selBusId, setSelBusId] = useState<string | null>(null);
   const [selStopCode, setSelStopCode] = useState<string | null>(null);
+  // v1.6.0 — lokasi saya: watchPosition hidup selama peta tampil.
+  const myLoc = useMyLocation();
+  const [follow, setFollow] = useState(false);
 
   const selBus = selBusId ? buses.find((b) => b.id === selBusId) || null : null;
   const selStop = selStopCode ? stops.find((s) => s.code === selStopCode) || null : null;
   const noCoordStops = countStopsWithoutCoords(stops);
+  const totalShown = totalInViewport ?? buses.length;
+
+  // Laporkan lokasi saya + status follow ke App (untuk patokan efektif
+  // + fetch topik). Follow ikut dilaporkan: lokasi hanya jadi patokan
+  // bila sedang diikuti; bila tidak, patokan = pusat peta.
+  const myLocation = myLoc.location;
+  useEffect(() => {
+    onMyLocationChange(myLocation, follow);
+  }, [myLocation, follow, onMyLocationChange]);
+
+  // Laporkan viewport ke App (debounce 500 ms, di moveend/zoomend).
+  const reportViewport = () => {
+    const map = mapRef.current;
+    if (!map) return;
+    const c = map.getCenter();
+    const b = map.getBounds();
+    onViewportChange({
+      centerLat: c.lat,
+      centerLon: c.lng,
+      zoom: map.getZoom(),
+      bounds: { west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth() },
+    });
+  };
+  const scheduleViewportReport = () => {
+    if (viewportTimerRef.current) window.clearTimeout(viewportTimerRef.current);
+    viewportTimerRef.current = window.setTimeout(reportViewport, 500);
+  };
 
   // Init peta sekali. Center awal = patokan.
   useEffect(() => {
@@ -80,7 +148,6 @@ export function LiveMap({ buses, stops, refStop, now, theme, onSelectBus, onMake
         style: MAP_STYLE_URL[theme],
         center: [refStop.lon ?? 106.825685, refStop.lat ?? -6.242748],
         zoom: 13,
-        attributionControl: true,
       });
     } catch (e) {
       setMapError("Peta gagal dibuka: " + (e as Error).message);
@@ -123,12 +190,19 @@ export function LiveMap({ buses, stops, refStop, now, theme, onSelectBus, onMake
     map.on("load", () => {
       addStopLayers();
       setMapReady(true);
+      reportViewport();
     });
+    // Viewport berubah -> laporkan ke App (fetch topik sesuai zoom).
+    map.on("moveend", scheduleViewportReport);
+    map.on("zoomend", scheduleViewportReport);
+    // Geser manual -> follow lokasi mati (D5: follow mati default,
+    // dan pan manual selalu mematikan follow).
+    map.on("dragstart", () => setFollow(false));
     // setStyle menghapus source/layer kustom -> tambah ulang.
     map.on("style.load", () => {
       addStopLayers();
       if (map.getSource("stops")) {
-        (map.getSource("stops") as { setData: (d: unknown) => void }).setData(stopsToGeoJSON(stops));
+        (map.getSource("stops") as unknown as { setData: (d: unknown) => void }).setData(stopsToGeoJSON(stops));
       }
     });
     map.on("click", "stops", (e) => {
@@ -150,8 +224,11 @@ export function LiveMap({ buses, stops, refStop, now, theme, onSelectBus, onMake
       if (msg) setMapError(msg);
     });
     return () => {
+      if (viewportTimerRef.current) window.clearTimeout(viewportTimerRef.current);
       markersRef.current.forEach((m) => m.remove());
       markersRef.current.clear();
+      myLocMarkerRef.current?.remove();
+      myLocMarkerRef.current = null;
       map.remove();
       mapRef.current = null;
     };
@@ -166,6 +243,71 @@ export function LiveMap({ buses, stops, refStop, now, theme, onSelectBus, onMake
     const map = mapRef.current;
     if (map) map.setStyle(MAP_STYLE_URL[theme]);
   }, [theme]);
+
+  // Follow lokasi: peta mengikuti posisi saya selama follow aktif.
+  // setCenter memicu moveend -> viewport dilaporkan -> fetch topik
+  // memakai pusat peta (= lokasi saya saat follow). Geser manual
+  // mematikan follow (dragstart di atas).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !follow || !myLocation) return;
+    map.setCenter([myLocation.lon, myLocation.lat]);
+  }, [follow, myLocation, mapReady]);
+
+  // Marker lokasi saya: titik biru + lingkaran akurasi (meter).
+  // Lingkaran digambar ulang saat setStyle (source kustom ikut hilang).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    if (!myLocation) {
+      myLocMarkerRef.current?.remove();
+      myLocMarkerRef.current = null;
+      try {
+        if (map.getLayer("my-location-accuracy")) map.removeLayer("my-location-accuracy");
+        if (map.getSource("my-location-accuracy")) map.removeSource("my-location-accuracy");
+      } catch {
+        /* abaikan */
+      }
+      return;
+    }
+    if (!myLocMarkerRef.current) {
+      const el = document.createElement("div");
+      el.className = "live-map-my-location";
+      el.setAttribute("aria-label", "Lokasi saya");
+      myLocMarkerRef.current = new Marker({ element: el, anchor: "center" });
+      myLocMarkerRef.current.setLngLat([myLocation.lon, myLocation.lat]).addTo(map);
+    } else {
+      myLocMarkerRef.current.setLngLat([myLocation.lon, myLocation.lat]);
+    }
+    const acc = myLocation.accuracyM;
+    if (acc !== undefined && acc > 0 && acc < 100_000) {
+      const data = {
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            geometry: { type: "Polygon", coordinates: [circlePolygon(myLocation.lon, myLocation.lat, acc)] },
+            properties: {},
+          },
+        ],
+      };
+      try {
+        if (!map.getSource("my-location-accuracy")) {
+          map.addSource("my-location-accuracy", { type: "geojson", data });
+          map.addLayer({
+            id: "my-location-accuracy",
+            type: "fill",
+            source: "my-location-accuracy",
+            paint: { "fill-color": "#1d5cb8", "fill-opacity": 0.15 },
+          });
+        } else {
+          (map.getSource("my-location-accuracy") as unknown as { setData: (d: unknown) => void }).setData(data);
+        }
+      } catch {
+        /* abaikan */
+      }
+    }
+  }, [myLocation, mapReady, theme]);
 
   // Update data halte di layer saat stopList berubah.
   useEffect(() => {
@@ -239,6 +381,31 @@ export function LiveMap({ buses, stops, refStop, now, theme, onSelectBus, onMake
     }
   };
 
+  // Satu tombol lokasi (D7): ketuk pertama = nyalakan watch + ikuti
+  // (pusatkan ke lokasi saya); ketuk berikut = berhenti mengikuti;
+  // ketuk lagi = ikuti lagi. Geser manual juga mematikan follow.
+  const toggleMyLocation = () => {
+    if (myLoc.status === "watching") {
+      if (follow) {
+        setFollow(false);
+      } else {
+        setFollow(true);
+        const map = mapRef.current;
+        if (map && myLocation) map.flyTo({ center: [myLocation.lon, myLocation.lat], zoom: Math.max(map.getZoom(), 14) });
+      }
+    } else {
+      myLoc.start();
+      setFollow(true);
+    }
+  };
+  const myLocLabel =
+    myLoc.status === "watching" && follow
+      ? "Berhenti mengikuti"
+      : myLoc.status === "watching"
+        ? "Ikuti lokasi saya"
+        : "Lokasi saya";
+  const myLocDisabled = myLoc.status === "denied" || myLoc.status === "unavailable";
+
   const nearest = selStop ? nearestBusesForStop(selStop, buses, now, 3) : [];
 
   return (
@@ -254,16 +421,32 @@ export function LiveMap({ buses, stops, refStop, now, theme, onSelectBus, onMake
         <button type="button" className="btn" onClick={centerOnRef}>
           Pusatkan ke {refStop.name}
         </button>
+        <button
+          type="button"
+          className={follow ? "btn btn-primary" : "btn"}
+          onClick={toggleMyLocation}
+          disabled={myLocDisabled}
+          aria-pressed={follow}
+        >
+          📍 {myLocLabel}
+        </button>
         <span className="small live-map-count">
           {buses.filter((b) => b.lat !== undefined && b.lon !== undefined).length} bus ·{" "}
           {stops.length - noCoordStops} halte di peta
+          {totalShown > buses.length ? ` · menampilkan ${buses.length} terdekat dari ${totalShown} bus di area ini (cap ${mapCap})` : ""}
           {noCoordStops > 0 ? ` · ${noCoordStops} halte tanpa koordinat tidak tampil` : ""}
         </span>
       </div>
+      {myLoc.error && (
+        <p className="small live-map-error" role="alert">
+          Lokasi saya: {myLoc.error}
+        </p>
+      )}
       <div className="small live-map-legend" aria-label="Legenda peta">
         <span><span className="live-map-legend-bus">▲</span> Bus live (panah = arah jalan)</span>
         <span><span className="live-map-legend-stop">○</span> Halte</span>
         <span><span className="live-map-legend-ref">◎</span> Patokan: {refStop.name}</span>
+        <span><span className="live-map-legend-me">●</span> Lokasi saya</span>
       </div>
 
       {selBus && (
@@ -317,10 +500,10 @@ export function LiveMap({ buses, stops, refStop, now, theme, onSelectBus, onMake
           <button
             type="button"
             className="btn btn-primary"
-            disabled={refStop.code === selStop.code}
+            disabled={savedRefStop.code === selStop.code}
             onClick={() => onMakeRef(selStop)}
           >
-            {refStop.code === selStop.code ? "Ini patokan saat ini" : "Jadikan patokan"}
+            {savedRefStop.code === selStop.code ? "Ini patokan saat ini" : "Jadikan patokan"}
           </button>
         </div>
       )}

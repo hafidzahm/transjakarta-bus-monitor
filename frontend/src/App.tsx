@@ -30,17 +30,28 @@ import {
   directionLabelForBus,
   parseRouteDetail,
   type RouteDetail,
+  type RouteDirection,
 } from "./lib/routeDirections";
 import { geoChips, geoDirectionForBus } from "./lib/geoDirection";
 import { isViaFilter, passesViaStop, viaCodeOf, viaLabel, viaShortcutsFor } from "./lib/viaDirection";
 import { sortRouteRows } from "./lib/routeMode";
 import { routeDisplay, routesFromApi, routesFromSeed, type RouteSearchItem } from "./lib/routes";
 import { useViewport } from "./lib/useViewport";
+import {
+  busesInBounds,
+  nearestBusesToCenter,
+  shouldRefetchViewport,
+  zoomToRadius,
+  type MapViewportReport,
+  type ViewportState,
+} from "./lib/mapViewport";
+import type { MyLocation } from "./lib/useMyLocation";
 import { BusList } from "./components/BusCard";
 import { BusTable } from "./components/BusTable";
 import { BusDetail } from "./components/BusDetail";
 import { LiveMap } from "./components/LiveMap";
 import { loadTheme, saveTheme, type AppTheme } from "./lib/mapStyle";
+import { nearestStopToPoint } from "./lib/mapData";
 import { RouteDirectionsPanel } from "./components/RouteDirections";
 import { RefSearch } from "./components/RefSearch";
 import { RouteSearch } from "./components/RouteSearch";
@@ -111,6 +122,13 @@ export function App() {
     } catch {
       /* abaikan */
     }
+  };
+  // v1.6.0 — mematikan Mode developer saat sedang di Peta -> kembali
+  // ke Daftar (Peta adalah fitur Mode developer; kasus tepi dari
+  // keputusan patokan mode peta, 4 Des 2026).
+  const toggleDevMode = () => {
+    if (devMode && view === "map") changeView("list");
+    setDevMode(!devMode);
   };
   // v1.2.19 — lipatan filter (permintaan Abdul 20:29 WIB, screenshot
   // tombol "Cari halte di sekitar saya" s/d dropdown "Arah"): seluruh
@@ -215,6 +233,23 @@ export function App() {
   const clientRef = useRef<MqttClient | null>(null);
   const topicsRef = useRef<string[]>(buildTopics(2));
   const topicsSourceRef = useRef("hardcode");
+  // v1.6.0 — topik peta (semua bus): topik patokan (refTopicsRef) dan
+  // topik peta (mapTopicsRef) digabung saat Peta aktif; keluar dari Peta
+  // -> kembali ke topik patokan saja. Lihat applyCurrentTopics.
+  const refTopicsRef = useRef<string[]>(buildTopics(2));
+  const mapTopicsRef = useRef<string[]>([]);
+  const lastMapFetchRef = useRef<ViewportState | null>(null);
+  const [mapViewport, setMapViewport] = useState<MapViewportReport | null>(null);
+  const [myLocationState, setMyLocationState] = useState<{ loc: MyLocation | null; following: boolean }>({
+    loc: null,
+    following: false,
+  });
+  // Peta aktif = Mode developer AKTIF dan tampilan Peta aktif. Hanya
+  // dalam kondisi inilah patokan efektif bukan Mampang (keputusan Abdul
+  // 4 Des 2026) dan topik peta di-fetch.
+  const mapActive = devMode && view === "map";
+  const mapActiveRef = useRef(mapActive);
+  mapActiveRef.current = mapActive;
   const brokerRef = useRef("wss://mqtt.tj.co.id:8084/mqtt");
   const connAttemptedRef = useRef(false);
   const authFailsRef = useRef(0);
@@ -264,6 +299,32 @@ export function App() {
     [elog],
   );
 
+  // v1.6.0 — tulis topik AKTIF ke MQTT: gabungan topik patokan +
+  // topik peta bila Peta aktif, topik patokan saja bila tidak.
+  // Satu-satunya penulis topik ke MQTT; setRefTopics/setMapTopics
+  // hanya memperbarui sisi masing-masing lalu memanggil ini.
+  const applyCurrentTopics = useCallback(
+    (refSource: string) => {
+      const ref = refTopicsRef.current;
+      const map = mapActiveRef.current ? mapTopicsRef.current : [];
+      const merged = [...ref];
+      for (const t of map) if (!merged.includes(t)) merged.push(t);
+      applyTopics(merged, mapActiveRef.current && map.length ? "map" : refSource);
+    },
+    [applyTopics],
+  );
+
+  // Perbarui topik patokan (semua pemanggil lama applyTopics untuk
+  // alasan patokan/rute memakai ini supaya topik peta tidak tertimpa).
+  const setRefTopics = useCallback(
+    (topics: string[], source: string) => {
+      refTopicsRef.current = topics;
+      topicsSourceRef.current = source;
+      applyCurrentTopics(source);
+    },
+    [applyCurrentTopics],
+  );
+
   const fetchDynamicTopics = useCallback(
     async (ref: StopRef) => {
       if (ref.lat === undefined || ref.lon === undefined) {
@@ -277,7 +338,7 @@ export function App() {
           routes: ref.routes && ref.routes.length ? ref.routes : undefined,
           areaLevel: areaLevelRef.current,
         });
-        applyTopics(res.topics, res.source);
+        setRefTopics(res.topics, res.source);
         elog(
           `topik dinamis: OK, ${res.topics.length} topik (sumber: ${res.source}) untuk ${ref.name} (${ref.code}).`,
         );
@@ -285,15 +346,59 @@ export function App() {
         // Fallback persis halaman (I.3): topik rute bila rute diketahui, else hardcode.
         if (ref.routes && ref.routes.length) {
           const t = ref.routes.map((r) => "/mobile_armada/+/" + r + "/#").filter((v, i, a) => a.indexOf(v) === i);
-          applyTopics(t, "route-fallback");
+          setRefTopics(t, "route-fallback");
         } else {
-          applyTopics(buildTopics(areaLevelRef.current), "hardcode");
+          setRefTopics(buildTopics(areaLevelRef.current), "hardcode");
         }
         elog("topik dinamis: gagal (" + (e as Error).message + ") — fallback dipakai.");
       }
     },
-    [applyTopics, elog],
+    [setRefTopics, elog],
   );
+
+  // v1.6.0 — fetch topik peta sesuai viewport (zoom/pusat). Dijaga
+  // shouldRefetchViewport supaya tidak fetch tiap geser kecil.
+  // Zoom jauh (<=10): topik rute semua rute seed (61), bukan grid.
+  // Gagal fetch: topik peta lama dipertahankan, topik patokan aman.
+  // Keluar dari Peta: topik peta dibersihkan + kembali ke patokan.
+  useEffect(() => {
+    if (!mapActive) {
+      if (mapTopicsRef.current.length) {
+        mapTopicsRef.current = [];
+        lastMapFetchRef.current = null;
+        applyCurrentTopics(topicsSourceRef.current);
+      }
+      return;
+    }
+    const vp = mapViewport;
+    if (!vp) return;
+    const next: ViewportState = { centerLat: vp.centerLat, centerLon: vp.centerLon, zoom: vp.zoom, fetchedAtMs: Date.now() };
+    if (!shouldRefetchViewport(lastMapFetchRef.current, next)) return;
+    lastMapFetchRef.current = next;
+    const radius = zoomToRadius(vp.zoom);
+    if (radius === 0) {
+      const t = buildRouteTopics(Object.keys(ROUTE_INFO));
+      mapTopicsRef.current = t;
+      applyCurrentTopics(topicsSourceRef.current);
+      elog(`topik peta: zoom jauh (${vp.zoom.toFixed(1)}) -> topik rute ${t.length} rute seed.`);
+      return;
+    }
+    void (async () => {
+      try {
+        const res = await api.topics({ latitude: vp.centerLat, longitude: vp.centerLon, radius });
+        mapTopicsRef.current = res.topics;
+        applyCurrentTopics(topicsSourceRef.current);
+        elog(`topik peta: OK, ${res.topics.length} topik (radius ${radius}, zoom ${vp.zoom.toFixed(1)}).`);
+      } catch (e) {
+        elog("topik peta: gagal (" + (e as Error).message + ") — topik peta lama dipertahankan.");
+      }
+    })();
+  }, [mapActive, mapViewport, applyCurrentTopics, elog]);
+
+  // v1.6.0 — cap store 2000 saat Peta aktif (semua bus), 200 bila tidak.
+  useEffect(() => {
+    storeRef.current.setMaxBuses(mapActive ? 2000 : 200);
+  }, [mapActive]);
 
   // mqtt.js dimuat malas (dynamic import) supaya bundle awal tetap kecil:
   // pustaka MQTT hanya diunduh saat pengguna benar-benar menghubungkan live.
@@ -537,10 +642,10 @@ export function App() {
     if (isRouteMode) {
       storeRef.current.clear();
       if (selectedRouteCode) {
-        applyTopics(buildRouteTopics([selectedRouteCode]), "route");
+        setRefTopics(buildRouteTopics([selectedRouteCode]), "route");
         elog(`mode rute: topik rute ${selectedRouteCode}, store dikosongkan.`);
       } else {
-        applyTopics([], "route");
+        setRefTopics([], "route");
         elog("mode rute: belum ada rute terpilih, daftar kosong.");
       }
       setFilterDir("ALL");
@@ -559,7 +664,7 @@ export function App() {
   useEffect(() => {
     if (!isRouteMode || !selectedRouteCode) return;
     storeRef.current.clear();
-    applyTopics(buildRouteTopics([selectedRouteCode]), "route");
+    setRefTopics(buildRouteTopics([selectedRouteCode]), "route");
     setFilterDir("ALL");
     try {
       localStorage.setItem("tjSelectedRoute", selectedRouteCode);
@@ -993,7 +1098,7 @@ export function App() {
       /* abaikan */
     }
     if (topicsSourceRef.current === "hardcode") {
-      applyTopics(buildTopics(lv), "hardcode");
+      setRefTopics(buildTopics(lv), "hardcode");
     }
   };
 
@@ -1005,6 +1110,52 @@ export function App() {
       /* abaikan */
     }
   };
+
+  // v1.6.0 — patokan efektif mode peta (DIKUNCI Abdul 4 Des 2026):
+  // HANYA saat Mode developer + Peta aktif: lokasi saya (bila follow
+  // aktif — lokasi tersedia DAN sedang diikuti) atau pusat peta.
+  // Di luar kondisi itu: patokan tersimpan. refStop state TIDAK
+  // PERNAH ditimpa mode peta; keluar dari Peta -> patokan kembali
+  // ke yang tersimpan (D8: balik ke Mampang, usulan).
+  const effectiveMapRef: StopRef = useMemo(() => {
+    if (!mapActive) return refStop;
+    if (myLocationState.loc && myLocationState.following)
+      return { code: "LOKASI-SAYA", name: "Lokasi saya", lat: myLocationState.loc.lat, lon: myLocationState.loc.lon };
+    if (mapViewport) {
+      // Pusat peta yang tepat di atas halte memakai nama halte itu
+      // (mis. Mampang Prapatan) supaya legenda/ETA tetap bermakna.
+      const near = nearestStopToPoint(mapViewport.centerLat, mapViewport.centerLon, stopList);
+      if (near)
+        return { code: near.code, name: near.name, lat: near.lat, lon: near.lon, routes: near.routes ? [...near.routes] : undefined };
+      return { code: "PUSAT-PETA", name: "Pusat peta", lat: mapViewport.centerLat, lon: mapViewport.centerLon };
+    }
+    return refStop;
+  }, [mapActive, myLocationState, mapViewport, refStop, stopList]);
+
+  // v1.6.0 — bus untuk peta: SEMUA bus store di dalam viewport,
+  // cap render 300 terdekat dari pusat (D2). Di luar Peta: rows
+  // patokan seperti biasa. useMemo mengikuti tick supaya marker
+  // bergerak tiap pesan live masuk.
+  const mapBuses = useMemo(() => {
+    if (!mapActive) return { shown: rows, total: rows.length };
+    const all = [...storeRef.current.buses.values()];
+    const inView = mapViewport ? busesInBounds(all, mapViewport.bounds) : all;
+    const center = {
+      lat: mapViewport?.centerLat ?? refStop.lat ?? -6.242748,
+      lon: mapViewport?.centerLon ?? refStop.lon ?? 106.825685,
+    };
+    const capped = nearestBusesToCenter(inView, center, 300);
+    return { shown: capped.shown, total: capped.total };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapActive, mapViewport, tick, refStop, rows]);
+
+  const handleViewportChange = useCallback((v: MapViewportReport) => {
+    setMapViewport(v);
+  }, []);
+
+  const handleMyLocationChange = useCallback((loc: MyLocation | null, following: boolean) => {
+    setMyLocationState({ loc, following });
+  }, []);
 
   const etaKeys = [...storeRef.current.etaKeyStats.entries()].sort((a, b) => b[1].count - a[1].count);
 
@@ -1018,7 +1169,7 @@ export function App() {
     const liveBus = storeRef.current.buses.get(selectedBodyNo);
     const detailBus = liveBus || detailSnapshot;
     if (detailBus) {
-      const dirsForBus: RouteDetail[] = [];
+      const dirsForBus: RouteDirection[] = [];
       const pushDirs = (d: RouteDetail | null | undefined) => {
         if (d && d.id === detailBus.route) for (const dir of d.directions) if (!dirsForBus.includes(dir)) dirsForBus.push(dir);
       };
@@ -1035,6 +1186,7 @@ export function App() {
             stopListType={stopListType}
             directions={dirsForBus}
             lost={!liveBus}
+            theme={theme}
             onBack={closeDetail}
           />
         </div>
@@ -1288,7 +1440,9 @@ export function App() {
                     ? "fallback topik rute (POST gagal/kosong)"
                     : topicsInfo.source === "route"
                       ? "topik rute"
-                      : "hardcode"}
+                      : topicsInfo.source === "map"
+                        ? "peta + patokan (topik viewport)"
+                        : "hardcode"}
                 )
               </div>
             </div>
@@ -1302,11 +1456,16 @@ export function App() {
             <p className="small">Pilih rute dulu di kartu Rute di atas untuk melihat bus live rute tersebut.</p>
           ) : view === "map" ? (
             <LiveMap
-              buses={rows}
+              buses={mapBuses.shown}
               stops={stopList}
-              refStop={refStop}
+              refStop={effectiveMapRef}
+              savedRefStop={refStop}
               now={now}
               theme={theme}
+              totalInViewport={mapBuses.total}
+              mapCap={300}
+              onViewportChange={handleViewportChange}
+              onMyLocationChange={handleMyLocationChange}
               onSelectBus={openDetail}
               onMakeRef={setRef}
             />
@@ -1315,7 +1474,7 @@ export function App() {
           ) : (
             <BusTable rows={rows} emptyState={emptyState} refStop={refStop} hiddenCols={hiddenCols} now={now} stopListType={stopListType} dirText={dirText} routeMode={isRouteMode} onRowClick={openDetail} />
           )}
-          {rows.length === 0 && !emptyState && !(isRouteMode && !selectedRoute) && (
+          {(mapActive ? mapBuses.total : rows.length) === 0 && !emptyState && !(isRouteMode && !selectedRoute) && (
             <p className="small">
               {isRouteMode
                 ? `Belum ada bus live rute ${selectedRouteCode}. Hubungkan live dan tunggu pesan pertama.`
@@ -1347,7 +1506,9 @@ export function App() {
                 ? "dinamis dari POST /v1/bus"
                 : topicsInfo.source === "route-fallback"
                   ? "fallback topik rute (POST gagal/kosong)"
-                  : "hardcode"}
+                  : topicsInfo.source === "map"
+                    ? "peta + patokan (topik viewport)"
+                    : "hardcode"}
               ) · Layar: {breakpoint}
             </p>
             {/* v1.2.17 — pindahan dari atas daftar bus (perintah
@@ -1534,7 +1695,7 @@ export function App() {
         pesan live), ETA live dari pesan, perkiraan kecepatan, atau perkiraan jadwal — bukan ETA live bila bukan dari pesan
         live. Halaman HTML v13.26 tidak diubah oleh proyek ini.
         <br />
-        Versi aplikasi: v1.5.0 (peta live + tema gelap/terang; detail bus: ketuk kartu untuk kedatangan per halte).
+        Versi aplikasi: v1.6.0 (peta Detail Bus + garis rute; peta Mode developer: semua bus + lokasi saya).
         {/* v1.2.14 — tombol Mode developer pindah ke paling bawah,
             atas klarifikasi Abdul 20:11 WIB ("tombol modenya
             maksudku"): tombol ini yang dipindah, bukan panelnya
@@ -1550,7 +1711,7 @@ export function App() {
           >
             {theme === "dark" ? "☀ Mode terang" : "🌙 Mode gelap"}
           </button>
-          <button type="button" className="btn" onClick={() => setDevMode((v) => !v)} aria-pressed={devMode}>
+          <button type="button" className="btn" onClick={toggleDevMode} aria-pressed={devMode}>
             Mode developer
           </button>
         </div>

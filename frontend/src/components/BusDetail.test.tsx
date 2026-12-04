@@ -41,7 +41,7 @@ function bus(over: Partial<BusRecord>): BusRecord {
 describe("BusDetail (v1.4.0)", () => {
   it("isi lengkap meniru TJ: pill, kotak Tipe terformat, Tujuan Akhir huruf besar, disclaimer, daftar kedatangan", () => {
     render(
-      <BusDetail bus={bus({})} now={NOW} refStop={REF} stopName={stopName} stopListType={() => undefined} onBack={() => {}} />,
+      <BusDetail bus={bus({})} now={NOW} refStop={REF} stopName={stopName} stopListType={() => undefined} theme="dark" onBack={() => {}} />,
     );
     expect(screen.getByRole("heading", { name: "Detail Bus" })).toBeInTheDocument();
     expect(screen.getByText("7B")).toBeInTheDocument();
@@ -74,6 +74,7 @@ describe("BusDetail (v1.4.0)", () => {
         refStop={REF}
         stopName={stopName}
         stopListType={() => undefined}
+        theme="dark"
         onBack={() => {}}
       />,
     );
@@ -89,6 +90,7 @@ describe("BusDetail (v1.4.0)", () => {
         refStop={REF}
         stopName={stopName}
         stopListType={() => undefined}
+        theme="dark"
         onBack={() => {}}
       />,
     );
@@ -104,6 +106,7 @@ describe("BusDetail (v1.4.0)", () => {
         refStop={REF}
         stopName={stopName}
         stopListType={() => undefined}
+        theme="dark"
         onBack={() => {}}
       />,
     );
@@ -113,7 +116,7 @@ describe("BusDetail (v1.4.0)", () => {
   it("lost -> catatan bus tidak lagi terlacak; tombol kembali memanggil onBack", () => {
     const onBack = vi.fn();
     render(
-      <BusDetail bus={bus({})} now={NOW} refStop={REF} stopName={stopName} stopListType={() => undefined} lost onBack={onBack} />,
+      <BusDetail bus={bus({})} now={NOW} refStop={REF} stopName={stopName} stopListType={() => undefined} lost theme="dark" onBack={onBack} />,
     );
     expect(screen.getByText(/Bus tidak lagi terlacak/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Kembali" }));

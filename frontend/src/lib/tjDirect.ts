@@ -71,11 +71,15 @@ export const tjDirect = {
     }
     return { broker: BROKER_FALLBACK, source: "fallback" as const };
   },
-  topics: async (body: { latitude: number; longitude: number; routes?: string[]; areaLevel?: number }) => {
+  topics: async (body: { latitude: number; longitude: number; routes?: string[]; areaLevel?: number; radius?: number }) => {
     const routesKnown = !!(body.routes && body.routes.length);
+    // v1.6.0 — radius bisa diatur pemanggil (fetch viewport peta):
+    // terukur R=1 -> 9 topik, R=2 -> 25, R=3 -> 42, R=5 -> 100, R=10 -> 361.
+    // Dijaga 1..10; default 5 (perilaku lama patokan).
+    const radius = Math.min(10, Math.max(1, body.radius ?? 5));
     const payload = routesKnown
-      ? { latitude: body.latitude, longitude: body.longitude, radius: 5, event: "change_trip", id: "halte", rute_code: [...(body.routes as string[])] }
-      : { latitude: body.latitude, longitude: body.longitude, radius: 5, event: "change_loc" };
+      ? { latitude: body.latitude, longitude: body.longitude, radius, event: "change_trip", id: "halte", rute_code: [...(body.routes as string[])] }
+      : { latitude: body.latitude, longitude: body.longitude, radius, event: "change_loc" };
     const r = await fetchWithAuthRetry("post", TJ_API + "/v1/bus", payload);
     const topics = r.data?.topics || r.data?.data?.topics;
     if (r.ok && Array.isArray(topics) && topics.length) return { topics, source: "dynamic" as const };

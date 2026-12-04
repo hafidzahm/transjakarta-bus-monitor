@@ -97,10 +97,28 @@ export function countStopsWithoutCoords(stops: SeedStop[]): number {
   return stops.filter((s) => s.lat === undefined || s.lon === undefined).length;
 }
 
-// Bus live terdekat ke sebuah halte, diurutkan berdasarkan ETA ke halte
-// itu (server/live/estimasi dulu, tanpa ETA di belakang). Mengembalikan
-// bus + sel ETA-nya supaya kartu halte bisa menampilkan angka yang sama
-// dengan aturan etaCell.
+// Halte seed terdekat dari satu titik (untuk penamaan patokan efektif
+// mode peta: pusat peta yang tepat di atas halte menampilkan nama halte
+// itu, bukan "Pusat peta"). Batas default 100 m — di luar itu kembalikan
+// null (pemanggil memakai label generik).
+export function nearestStopToPoint(
+  lat: number,
+  lon: number,
+  stops: SeedStop[],
+  maxKm = 0.1,
+): SeedStop | null {
+  let best: SeedStop | null = null;
+  let bestD = Infinity;
+  for (const s of stops) {
+    if (s.lat === undefined || s.lon === undefined) continue;
+    const d = distToRef(lat, lon, { code: s.code, name: s.name, lat: s.lat, lon: s.lon });
+    if (d !== undefined && d < bestD) {
+      bestD = d;
+      best = s;
+    }
+  }
+  return bestD <= maxKm ? best : null;
+}
 export function nearestBusesForStop(
   stop: SeedStop,
   buses: Iterable<BusRecord>,

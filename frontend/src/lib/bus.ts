@@ -685,6 +685,21 @@ export interface VisibleRows {
 export class BusStore {
   buses = new Map<string, BusRecord>();
   etaKeyStats = new Map<string, { count: number; lastValue: unknown }>();
+  // v1.6.0 — cap dinamis: 200 (default, Daftar/Tabel) vs 2000 saat
+  // Peta aktif (semua bus di viewport). Mengecilkan cap langsung
+  // menggusur yang terlama sampai muat.
+  maxBuses = 200;
+
+  setMaxBuses(n: number): void {
+    this.maxBuses = Math.max(1, Math.floor(n));
+    this.evictOldest();
+  }
+
+  private evictOldest(): void {
+    if (this.buses.size <= this.maxBuses) return;
+    const sorted = [...this.buses.entries()].sort((a, b) => (a[1].tsMs || 0) - (b[1].tsMs || 0));
+    for (let i = 0; i < sorted.length - this.maxBuses; i++) this.buses.delete(sorted[i][0]);
+  }
 
   // v1.3.0 — kosongkan store saat pindah mode (Halte <-> Rute) atau
   // ganti rute: bus dari topik lama tidak diperbarui lagi oleh topik
@@ -720,10 +735,7 @@ export class BusStore {
           this.etaKeyStats.set(k, { count: prev.count + 1, lastValue: (rawEta as Record<string, unknown>)[k] });
         }
       }
-      if (this.buses.size > 200) {
-        const sorted = [...this.buses.entries()].sort((a, b) => (a[1].tsMs || 0) - (b[1].tsMs || 0));
-        for (let i = 0; i < sorted.length - 200; i++) this.buses.delete(sorted[i][0]);
-      }
+      this.evictOldest();
     }
   }
 

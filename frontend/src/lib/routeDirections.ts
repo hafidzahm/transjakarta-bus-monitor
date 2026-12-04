@@ -56,6 +56,10 @@ export interface RouteDirection {
   kind: DirectionKind;
   tripId: string;
   headsign: string;
+  // v1.6.0 — polyline bentuk rute per arah (Google Encoded Polyline
+  // presisi 5, terverifikasi dari sampel 7B 4 Des 2026). Bisa kosong
+  // (null di API) — pemakai harus fallback ke garis lurus antar halte.
+  polyline?: string;
   stops: RouteDirectionStop[];
 }
 
@@ -147,6 +151,7 @@ function parseDirection(kind: DirectionKind, sec: unknown): RouteDirection | nul
     kind,
     tripId: asStr(pick(sec, ["trip_id", "tripId"])),
     headsign: asStr(pick(sec, ["headsign"])) || "",
+    polyline: asStr(pick(sec, ["polyline"])) || undefined,
     stops,
   };
 }

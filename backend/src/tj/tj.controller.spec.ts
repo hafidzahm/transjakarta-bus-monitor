@@ -36,9 +36,14 @@ describe("TjController", () => {
 
   it("POST /api/topics meneruskan lat/lon/rute + areaLevel default 2", async () => {
     await controller.topics({ latitude: -6.24, longitude: 106.82, routes: ["7B"] });
-    expect(fake.getTopics).toHaveBeenCalledWith(-6.24, 106.82, ["7B"], 2);
+    expect(fake.getTopics).toHaveBeenCalledWith(-6.24, 106.82, ["7B"], 2, undefined);
     await controller.topics({ latitude: -6.24, longitude: 106.82, areaLevel: 3 });
-    expect(fake.getTopics).toHaveBeenCalledWith(-6.24, 106.82, undefined, 3);
+    expect(fake.getTopics).toHaveBeenCalledWith(-6.24, 106.82, undefined, 3, undefined);
+  });
+
+  it("v1.6.0 — POST /api/topics meneruskan radius viewport peta", async () => {
+    await controller.topics({ latitude: -6.24, longitude: 106.82, radius: 2 });
+    expect(fake.getTopics).toHaveBeenCalledWith(-6.24, 106.82, undefined, 2, 2);
   });
 
   it("GET /api/stops bercabang search vs nearby dari query", async () => {

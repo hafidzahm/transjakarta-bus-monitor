@@ -72,6 +72,15 @@ describe("parseRouteDetail", () => {
   it("bentuk terbungkus {data:{...}} juga diparsing", () => {
     expect(parseRouteDetail({ data: RAW_6B })?.id).toBe("6B");
   });
+  it("v1.6.0 — polyline per arah dipertahankan; kosong -> undefined", () => {
+    const d = parseRouteDetail({
+      route: { route_short_name: "7B" },
+      inbound: { trip_id: "7B-R04", headsign: "Kampung Rambutan", polyline: "dlbe@axzjS", stops: [] },
+      outbound: { trip_id: "7B-R03", headsign: "Blok M", polyline: "", stops: [] },
+    });
+    expect(d?.directions[0].polyline).toBe("dlbe@axzjS");
+    expect(d?.directions[1].polyline).toBeUndefined();
+  });
   it("loop: inbound/outbound null, satu arah loop", () => {
     const d = parseRouteDetail(RAW_LOOP)!;
     expect(d.directions.length).toBe(1);

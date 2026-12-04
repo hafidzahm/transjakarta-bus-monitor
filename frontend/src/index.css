@@ -424,6 +424,29 @@ body {
 .live-map-legend-bus { color: var(--color-primary); font-weight: 700; }
 .live-map-legend-stop { color: #1d5cb8; font-weight: 700; }
 .live-map-legend-ref { color: var(--color-live); font-weight: 700; }
+.live-map-legend-me { color: #1d5cb8; font-weight: 700; }
+/* v1.6.0 — titik biru lokasi saya (seperti aplikasi peta pada umumnya). */
+.live-map-my-location {
+  width: 16px; height: 16px; border-radius: 50%;
+  background: #1d5cb8; border: 3px solid #fff;
+  box-shadow: 0 0 0 2px rgba(29, 92, 184, 0.4), 0 1px 4px rgba(0, 0, 0, 0.4);
+}
+
+/* v1.6.0 — Peta Detail Bus (garis rute + posisi bus). */
+.bus-detail-map-wrap { margin: var(--space-sm) 0; }
+.bus-detail-map { height: 320px; border-radius: 16px; border: 1px solid var(--color-neutral-200); overflow: hidden; background: var(--color-neutral-100); }
+@media (max-width: 700px) { .bus-detail-map { height: 260px; } }
+.bus-detail-map .maplibre-ctrl-group { background: var(--color-surface); }
+.bus-detail-map .maplibre-ctrl-group button { background: var(--color-surface); }
+.bus-detail-map .maplibre-ctrl-attrib { background: var(--color-surface); color: var(--color-neutral-700); font-size: 11px; }
+.bus-detail-map .maplibre-ctrl-attrib a { color: var(--color-neutral-700); }
+.bus-detail-map-bus {
+  display: flex; align-items: center; gap: 2px;
+  min-width: 44px; min-height: 28px; padding: 2px 6px;
+  border: 2px solid #fff; border-radius: 999px;
+  font-size: 12px; font-weight: 700; color: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+}
 .live-map-card {
   position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 10;
   background: var(--color-neutral-100); border: 1px solid var(--color-neutral-200);

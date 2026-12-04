@@ -179,7 +179,7 @@ describe("geoChips (v1.2.11: bukan lagi sumbu dominan 80%)", () => {
     // Bus loop di antara Patra pertama dan kedua: klasifikasi next-only
     // ke loop (Kuningan berikutnya hanya ada di loop ini dalam mock),
     // segmen gabungan Kuningan -> Kuningan = Barat Daya.
-    const b = bus("4D", "Patra Kuningan", "Kuningan", { dir: { label: null } });
+    const b = bus("4D", "Patra Kuningan", "Kuningan", { dir: { label: null, src: null } });
     // Kode Patra di mock bus: perlu kode H00154P — bus() helper hanya
     // memetakan beberapa kode, jadi set manual di sini.
     b.prevStop = { raw: "Patra Kuningan", code: "H00154P", name: "Patra Kuningan" };
