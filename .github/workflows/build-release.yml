@@ -79,10 +79,18 @@ jobs:
         run: VITE_DIRECT_MODE=1 npx vite build --base ./
 
       - name: Build APK
-        env:
-          ANDROID_SDK_ROOT: ${{ env.ANDROID_HOME }}
-          JDK_HOME: ${{ env.JAVA_HOME }}
+        # JANGAN pakai ${{ env.ANDROID_HOME }} di sini: di runner,
+        # ANDROID_HOME/ANDROID_SDK_ROOT adalah variabel shell bawaan,
+        # bukan variabel ${{ env }} — nilainya kosong dan build-apk.sh
+        # lalu jatuh ke path SDK lokal VM yang tidak ada di runner,
+        # sehingga javac gagal "package android does not exist".
+        # Tanpa env override, build-apk.sh memakai $ANDROID_SDK_ROOT
+        # bawaan runner (/usr/local/lib/android/sdk).
         run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          echo "JAVA_HOME=$JAVA_HOME"
+          ls "$ANDROID_HOME/platforms/android-34/android.jar"
           bash android/build-apk.sh
           ls -lh android/*.apk
 
