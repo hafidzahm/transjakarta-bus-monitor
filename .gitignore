@@ -1,0 +1,8 @@
+node_modules/
+frontend/dist/
+backend/dist/
+android/assets/www/
+*.apk
+*.apk.idsig
+*.keystore
+.DS_Store
