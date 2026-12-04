@@ -2,21 +2,24 @@
 # Build APK Live Bus TJ tanpa Gradle — hanya aapt2/d8/zipalign/apksigner
 # dari Android SDK + javac/keytool dari JDK. Sengaja tanpa Gradle karena
 # Gradle butuh unduhan plugin/Maven yang tidak bisa diandalkan di VM ini.
-# Output: bus-monitor/android/live-bus-tj-v1.2.0.apk (debug-signed, bisa
+# Output: android/live-bus-tj-v<versionName>.apk (debug-signed, bisa
 # diinstall langsung; instalasi dari sumber tak dikenal harus diizinkan
 # di HP, karena APK ini bukan dari Play Store dan bukan aplikasi resmi TJ).
+# Nama file diambil otomatis dari android:versionName di AndroidManifest,
+# jadi naik versi cukup ubah versionName (+ frontend/package.json).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-SDK="${ANDROID_SDK:-$HOME/workspace/tools/android-sdk-manual/sdk}"
+SDK="${ANDROID_SDK:-${ANDROID_SDK_ROOT:-$HOME/workspace/tools/android-sdk-manual/sdk}}"
 BT="$SDK/build-tools/34.0.0"
-JDK="${JDK_HOME:-$HOME/workspace/tools/jdk-17.0.21+9}"
+JDK="${JDK_HOME:-${JAVA_HOME:-$HOME/workspace/tools/jdk-17.0.21+9}}"
 export PATH="$JDK/bin:$PATH"
 
 FE_DIST="$ROOT/frontend/dist"
 WWW="$SCRIPT_DIR/assets/www"
-OUT="$SCRIPT_DIR/live-bus-tj-v1.4.0.apk"
+VERSION="$(grep -o 'android:versionName="[^"]*"' "$SCRIPT_DIR/app/src/main/AndroidManifest.xml" | cut -d'"' -f2)"
+OUT="$SCRIPT_DIR/live-bus-tj-v${VERSION}.apk"
 KEYSTORE="$SCRIPT_DIR/debug.keystore"
 
 if [ ! -d "$FE_DIST" ] || [ ! -f "$FE_DIST/index.html" ]; then
