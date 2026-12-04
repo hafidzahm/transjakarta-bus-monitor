@@ -800,6 +800,41 @@ export function App() {
     [refStop, routeDetailsById],
   );
 
+  // Peta Rute (issue #4): halte rute + garis + bus rute terpilih,
+  // cermin peta Koridor (patokan semu "Rute {kode}"). Tanpa detail
+  // -> tidak ada peta (daftar tetap jalan); sengaja tanpa fallback
+  // seed (halte seed parsial + urutan seed bukan urutan rute ->
+  // garis lurus akan zigzag = garis karangan).
+  const routeStopsList = useMemo(() => {
+    if (!selectedRouteDetail) return [];
+    const seedByCode = new Map(stopList.map((s) => [s.code, s]));
+    return corridorStops(selectedRouteDetail).map((s) => {
+      const seed = seedByCode.get(s.code);
+      return seed && seed.routes ? { ...s, routes: seed.routes, type: seed.type ?? s.type } : s;
+    });
+  }, [selectedRouteDetail, stopList]);
+  const routeRefStop = useMemo((): SeedStop | null => {
+    if (!selectedRouteCode || !routeStopsList.length) return null;
+    const c = corridorCenter(routeStopsList);
+    if (!c) return null;
+    return {
+      code: selectedRouteCode,
+      name: `Rute ${selectedRouteCode}`,
+      lat: c.lat,
+      lon: c.lon,
+      routes: [selectedRouteCode],
+      type: "halte",
+    };
+  }, [selectedRouteCode, routeStopsList]);
+  const routeLines = useMemo(
+    () => (selectedRouteDetail ? corridorRouteLines(selectedRouteDetail) : []),
+    [selectedRouteDetail],
+  );
+  const routeLineColor = useMemo(
+    () => `#${selectedRouteDetail?.color || "1BAC47"}`,
+    [selectedRouteDetail],
+  );
+
   const lookupCode = useCallback(
     async (code: string): Promise<SeedStop | null> => {
       try {
@@ -1650,6 +1685,29 @@ export function App() {
                   theme={theme}
                   routeLines={refStopLines.lines}
                   routeLineColors={refStopLines.colors}
+                  onViewportChange={handleViewportChange}
+                  onMyLocationChange={handleMyLocationChange}
+                  onSelectBus={openDetail}
+                  onMakeRef={setRef}
+                />
+              )}
+              {/* v1.9.0 (issue #4) — peta rute (mode Rute): halte rute
+                  + garis + bus rute, cermin peta Koridor. Hanya bila
+                  detail rute termuat; tanpa detail -> tidak ada peta
+                  (daftar di bawah tetap jalan). Tanpa baris ETA di
+                  kartu bus (seperti koridor), tanpa follow/"Jadikan
+                  patokan". */}
+              {isRouteMode && selectedRouteDetail && routeRefStop && (
+                <LiveMap
+                  scope="route"
+                  buses={rows}
+                  stops={routeStopsList}
+                  refStop={routeRefStop}
+                  savedRefStop={refStop}
+                  now={now}
+                  theme={theme}
+                  routeLines={routeLines}
+                  routeLineColor={routeLineColor}
                   onViewportChange={handleViewportChange}
                   onMyLocationChange={handleMyLocationChange}
                   onSelectBus={openDetail}
