@@ -1,5 +1,6 @@
 {
   "dependencies": {
+    "maplibre-gl": "^6.20.0",
     "mqtt": "^5.10.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
@@ -29,5 +30,5 @@
     "build:singlefile": "VITE_DIRECT_MODE=1 SINGLEFILE=1 vite build --base ./"
   },
   "type": "module",
-  "version": "1.4.0"
+  "version": "1.5.0"
 }
