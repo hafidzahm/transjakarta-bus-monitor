@@ -4,7 +4,8 @@ name: Build & Release
 # (versionName), commit, lalu buat tag yang sama, misal:
 #   git tag v1.4.0 && git push origin v1.4.0
 # Workflow ini lalu membangun APK + web statis dan membuat GitHub Release
-# dengan kedua file itu sebagai aset. Bisa juga dijalankan manual dari
+# dengan ketiga file itu sebagai aset (APK, web zip, web single-file html).
+# Bisa juga dijalankan manual dari
 # tab Actions (workflow_dispatch) — versinya diambil dari tag / input.
 #
 # Catatan 4 Des 2026: langkah android-actions/setup-android@v3 DIHAPUS —
@@ -78,6 +79,13 @@ jobs:
         working-directory: frontend
         run: VITE_DIRECT_MODE=1 npx vite build --base ./
 
+      - name: Build web single-file html
+        # Satu file index.html mandiri (JS+CSS+mqtt.js di-inline pakai
+        # vite-plugin-singlefile) — bisa dibuka langsung, tanpa unzip.
+        # Build normal (zip) di atas tetap dipertahankan.
+        working-directory: frontend
+        run: npm run build:singlefile
+
       - name: Build APK
         # JANGAN pakai ${{ env.ANDROID_HOME }} di sini: di runner,
         # ANDROID_HOME/ANDROID_SDK_ROOT adalah variabel shell bawaan,
@@ -101,10 +109,11 @@ jobs:
           # dengan versi tag supaya aset release selalu berversi tag.
           APK_SRC=$(ls android/live-bus-tj-v*.apk | head -n 1)
           cp "$APK_SRC" "live-bus-tj-v${VERSION}.apk"
-          # Web: dist Vite (index.html + assets) sebagai zip, bukan satu file
-          # html — Vite tidak menghasilkan single-file HTML.
+          # Web: dist Vite (index.html + assets) sebagai zip, plus satu file
+          # html mandiri dari dist-singlefile (vite-plugin-singlefile).
           (cd frontend/dist && zip -qr "../../live-bus-tj-web-v${VERSION}.zip" .)
-          ls -lh "live-bus-tj-v${VERSION}.apk" "live-bus-tj-web-v${VERSION}.zip"
+          cp "frontend/dist-singlefile/index.html" "live-bus-tj-web-v${VERSION}.html"
+          ls -lh "live-bus-tj-v${VERSION}.apk" "live-bus-tj-web-v${VERSION}.zip" "live-bus-tj-web-v${VERSION}.html"
 
       - name: Buat GitHub Release
         uses: softprops/action-gh-release@v2
@@ -115,3 +124,4 @@ jobs:
           files: |
             live-bus-tj-v${{ steps.version.outputs.version }}.apk
             live-bus-tj-web-v${{ steps.version.outputs.version }}.zip
+            live-bus-tj-web-v${{ steps.version.outputs.version }}.html
