@@ -1,4 +1,4 @@
-# Monitor Bus TJ — React (FE) + NestJS (BE) — v1.4.0
+# Monitor Bus TJ — React (FE) + NestJS (BE) — v1.5.0
 
 Port halaman tunggal `mqtt-live-7b-browser.html` (v13.26) menjadi aplikasi
 terpisah: frontend React + Vite + TypeScript, backend NestJS + TypeScript.

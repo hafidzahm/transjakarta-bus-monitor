@@ -39,6 +39,8 @@ import { useViewport } from "./lib/useViewport";
 import { BusList } from "./components/BusCard";
 import { BusTable } from "./components/BusTable";
 import { BusDetail } from "./components/BusDetail";
+import { LiveMap } from "./components/LiveMap";
+import { loadTheme, saveTheme, type AppTheme } from "./lib/mapStyle";
 import { RouteDirectionsPanel } from "./components/RouteDirections";
 import { RefSearch } from "./components/RefSearch";
 import { RouteSearch } from "./components/RouteSearch";
@@ -84,15 +86,25 @@ export function App() {
   const [areaLevel, setAreaLevel] = useState<AreaLevel>(() => loadNum("tjAreaLevel", 2, 1, 3) as AreaLevel);
   const [hiddenCols, setHiddenCols] = useState<Set<number>>(loadHiddenCols);
   const [devMode, setDevMode] = useState(false);
+  // v1.5.0 — tema gelap/terang (default GELAP, keputusan terkunci v1.1.0).
+  // Tersimpan di tjTheme; diterapkan ke documentElement sebelum render
+  // pertama di main.tsx supaya tidak kedip saat buka.
+  const [theme, setTheme] = useState<AppTheme>(() => loadTheme());
+  const changeTheme = (t: AppTheme) => {
+    setTheme(t);
+    saveTheme(t);
+    try { document.documentElement.dataset.theme = t; } catch { /* abaikan */ }
+  };
   // Tampilan default: daftar kartu (dark). Opsi tabel tetap tersedia.
-  const [view, setView] = useState<"list" | "table">(() => {
+  const [view, setView] = useState<"list" | "table" | "map">(() => {
     try {
-      return localStorage.getItem("tjView") === "table" ? "table" : "list";
+      const v = localStorage.getItem("tjView");
+      return v === "table" || v === "map" ? v : "list";
     } catch {
       return "list";
     }
   });
-  const changeView = (v: "list" | "table") => {
+  const changeView = (v: "list" | "table" | "map") => {
     setView(v);
     try {
       localStorage.setItem("tjView", v);
@@ -1014,7 +1026,7 @@ export function App() {
       pushDirs(routeDetail);
       pushDirs(selectedRouteDetail);
       return (
-        <div className="app">
+        <div className="app" data-theme={theme}>
           <BusDetail
             bus={detailBus}
             now={now}
@@ -1031,7 +1043,7 @@ export function App() {
   }
 
   return (
-    <div className="app">
+    <div className="app" data-theme={theme}>
       <a className="skip-link" href="#bus-table">
         Lewati ke tabel bus
       </a>
@@ -1288,6 +1300,16 @@ export function App() {
               dan hanya bisa diganti lewat Mode developer di bawah. */}
           {isRouteMode && !selectedRoute ? (
             <p className="small">Pilih rute dulu di kartu Rute di atas untuk melihat bus live rute tersebut.</p>
+          ) : view === "map" ? (
+            <LiveMap
+              buses={rows}
+              stops={stopList}
+              refStop={refStop}
+              now={now}
+              theme={theme}
+              onSelectBus={openDetail}
+              onMakeRef={setRef}
+            />
           ) : view === "list" ? (
             <BusList rows={rows} emptyState={emptyState} refStop={refStop} now={now} stopListType={stopListType} dirText={dirText} routeMode={isRouteMode} onSelect={openDetail} />
           ) : (
@@ -1349,6 +1371,14 @@ export function App() {
                 onClick={() => changeView("table")}
               >
                 Tabel
+              </button>
+              <button
+                type="button"
+                className={view === "map" ? "btn btn-primary" : "btn"}
+                aria-pressed={view === "map"}
+                onClick={() => changeView("map")}
+              >
+                Peta
               </button>
             </div>
             {/* v1.2.14 — pindahan dari panel utama (garis oren di
@@ -1504,13 +1534,22 @@ export function App() {
         pesan live), ETA live dari pesan, perkiraan kecepatan, atau perkiraan jadwal — bukan ETA live bila bukan dari pesan
         live. Halaman HTML v13.26 tidak diubah oleh proyek ini.
         <br />
-        Versi aplikasi: v1.4.0 (detail bus: ketuk kartu untuk kedatangan per halte).
+        Versi aplikasi: v1.5.0 (peta live + tema gelap/terang; detail bus: ketuk kartu untuk kedatangan per halte).
         {/* v1.2.14 — tombol Mode developer pindah ke paling bawah,
             atas klarifikasi Abdul 20:11 WIB ("tombol modenya
             maksudku"): tombol ini yang dipindah, bukan panelnya
             saja. Panel Mode developer tetap muncul di bawah daftar
             bus saat tombol ini ditekan. */}
         <div className="btn-row">
+          <button
+            type="button"
+            className="btn"
+            onClick={() => changeTheme(theme === "dark" ? "light" : "dark")}
+            aria-pressed={theme === "light"}
+            aria-label={theme === "dark" ? "Ganti ke mode terang" : "Ganti ke mode gelap"}
+          >
+            {theme === "dark" ? "☀ Mode terang" : "🌙 Mode gelap"}
+          </button>
           <button type="button" className="btn" onClick={() => setDevMode((v) => !v)} aria-pressed={devMode}>
             Mode developer
           </button>
