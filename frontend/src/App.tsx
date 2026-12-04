@@ -57,6 +57,7 @@ import { RefSearch } from "./components/RefSearch";
 import { RouteSearch } from "./components/RouteSearch";
 import { CorridorPicker } from "./components/CorridorPicker";
 import { corridorCenter, corridorLong, corridorRouteLines, corridorStops } from "./lib/corridors";
+import { resolveInitialView } from "./lib/viewMode";
 import { SearchCarousel } from "./components/SearchCarousel";
 
 
@@ -109,10 +110,11 @@ export function App() {
     try { document.documentElement.dataset.theme = t; } catch { /* abaikan */ }
   };
   // Tampilan default: daftar kartu (dark). Opsi tabel tetap tersedia.
+  // v1.9.0 (issue #1) — "map" tersimpan tidak berlaku saat buka awal
+  // (lihat resolveInitialView).
   const [view, setView] = useState<"list" | "table" | "map">(() => {
     try {
-      const v = localStorage.getItem("tjView");
-      return v === "table" || v === "map" ? v : "list";
+      return resolveInitialView(localStorage.getItem("tjView"));
     } catch {
       return "list";
     }
@@ -655,6 +657,10 @@ export function App() {
       cardInitRef.current = true;
       return;
     }
+    // v1.9.0 (issue #1) — ganti kartu selalu kembali ke Daftar bila
+    // sedang di tampilan Peta: peta dev menelan slide Halte & Rute
+    // (tjView="map" tersimpan + Mode developer aktif).
+    if (view === "map") changeView("list");
     if (isRouteMode) {
       storeRef.current.clear();
       if (selectedRouteCode) {
