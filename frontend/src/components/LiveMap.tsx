@@ -53,6 +53,7 @@ import { ageLabel, etaCell, type BusRecord, type StopRef } from "../lib/bus";
 import { candidateStyleValue, isStyleFetchError, styleAttribution, styleCandidates, type AppTheme } from "../lib/mapStyle";
 import { countStopsWithoutCoords, nearestBusesForStop, stopsToGeoJSON } from "../lib/mapData";
 import { circlePolygon, type MapBounds, type MapViewportReport } from "../lib/mapViewport";
+import { routeLineFeatures } from "../lib/corridors";
 import type { LngLat } from "../lib/polyline";
 import { useMyLocation, type MyLocation } from "../lib/useMyLocation";
 import { routeBadge } from "./busCells";
@@ -87,10 +88,13 @@ export interface LiveMapProps {
   // 300 terdekat dari N"). Bila tidak diisi, dianggap = buses.length.
   totalInViewport?: number;
   mapCap?: number;
-  // Garis rute (hanya scope "corridor"): satu [lon, lat][] per arah,
-  // warna garis = warna rute koridor ("#1BAC47" bila tidak diisi).
+  // Garis rute (scope tertanam, bukan peta dev): satu [lon, lat][]
+  // per arah. routeLineColors[i] = warna garis ke-i (paralel
+  // routeLines); entri kosong -> routeLineColor. Tanpa routeLineColors,
+  // semua garis memakai routeLineColor (kasus koridor: satu warna).
   routeLines?: LngLat[][];
   routeLineColor?: string;
+  routeLineColors?: string[];
   onViewportChange: (v: MapViewportReport) => void;
   // Lokasi saya + apakah sedang diikuti (follow). App memakai follow
   // untuk patokan efektif: lokasi hanya jadi patokan bila diikuti.
@@ -101,12 +105,21 @@ export interface LiveMapProps {
 
 // Garis rute koridor (v1.9.0 revisi 22:14 WIB): satu source GeoJSON
 // (FeatureCollection, satu LineString per arah) + satu layer garis.
-// Hanya scope "corridor" + lines berisi >= 2 titik. Pola
-// hapus-dulu-tambah-lagi sama seperti BusDetailMap (ganti koridor /
-// ganti tema / setStyle menghapus layer kustom). Dipanggil dari
-// effect garis dan dari handler style.load (lewat ref, supaya tidak
-// memakai props basi dari closure init).
-function applyRouteLines(map: MapLibreMap, scope: "all" | "refStop" | "corridor", lines: LngLat[][] | undefined, color: string) {
+// Issue #2 — multi-warna: tiap fitur membawa properties.color
+// (routeLineFeatures), paint memakai ["get", "color"]; tampil di
+// semua scope TERTANAM bila lines diberikan (peta dev scope "all"
+// tidak pernah menerima lines). Pola hapus-dulu-tambah-lagi sama
+// seperti BusDetailMap (ganti koridor / ganti tema / setStyle
+// menghapus layer kustom). Dipanggil dari effect garis dan dari
+// handler style.load (lewat ref, supaya tidak memakai props basi
+// dari closure init).
+function applyRouteLines(
+  map: MapLibreMap,
+  scope: "all" | "refStop" | "corridor",
+  lines: LngLat[][] | undefined,
+  color: string,
+  colors?: (string | undefined)[],
+) {
   try {
     if (map.getLayer("route-lines")) map.removeLayer("route-lines");
   } catch {
@@ -117,21 +130,21 @@ function applyRouteLines(map: MapLibreMap, scope: "all" | "refStop" | "corridor"
   } catch {
     /* abaikan */
   }
-  if (scope !== "corridor" || !lines) return;
-  const usable = lines.filter((l) => l.length >= 2);
-  if (!usable.length) return;
+  if (scope === "all" || !lines) return;
+  const features = routeLineFeatures(lines, colors ?? [], color);
+  if (!features.length) return;
   map.addSource("route-lines-src", {
     type: "geojson",
     data: {
       type: "FeatureCollection",
-      features: usable.map((coords) => ({ type: "Feature", geometry: { type: "LineString", coordinates: coords }, properties: {} })),
+      features,
     },
   });
   map.addLayer({
     id: "route-lines",
     type: "line",
     source: "route-lines-src",
-    paint: { "line-color": color, "line-width": 4, "line-opacity": 0.9 },
+    paint: { "line-color": ["get", "color"], "line-width": 4, "line-opacity": 0.9 },
   });
 }
 
@@ -157,6 +170,7 @@ export function LiveMap({
   mapCap = 300,
   routeLines,
   routeLineColor = "#1BAC47",
+  routeLineColors,
   onViewportChange,
   onMyLocationChange,
   onSelectBus,
@@ -174,6 +188,8 @@ export function LiveMap({
   routeLinesRef.current = routeLines;
   const routeLineColorRef = useRef(routeLineColor);
   routeLineColorRef.current = routeLineColor;
+  const routeLineColorsRef = useRef(routeLineColors);
+  routeLineColorsRef.current = routeLineColors;
   const scopeRef = useRef(scope);
   scopeRef.current = scope;
   const [mapReady, setMapReady] = useState(false);
@@ -347,7 +363,7 @@ export function LiveMap({
       if (map.getSource("stops")) {
         (map.getSource("stops") as unknown as { setData: (d: unknown) => void }).setData(stopsToGeoJSON(stops));
       }
-      applyRouteLines(map, scopeRef.current, routeLinesRef.current, routeLineColorRef.current);
+      applyRouteLines(map, scopeRef.current, routeLinesRef.current, routeLineColorRef.current, routeLineColorsRef.current);
     });
     map.on("click", "stops", (e) => {
       const f = e.features && e.features[0];
@@ -474,13 +490,13 @@ export function LiveMap({
     if (src) src.setData(stopsToGeoJSON(stops));
   }, [stops, mapReady]);
 
-  // Garis rute koridor: tambah ulang saat garis/warna/scope berubah
-  // (ganti koridor, ganti tema via style.load di atas).
+  // Garis rute: tambah ulang saat garis/warna/scope berubah
+  // (ganti koridor/rute/patokan, ganti tema via style.load di atas).
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
-    applyRouteLines(map, scope, routeLines, routeLineColor);
-  }, [routeLines, routeLineColor, scope, mapReady]);
+    applyRouteLines(map, scope, routeLines, routeLineColor, routeLineColors);
+  }, [routeLines, routeLineColor, routeLineColors, scope, mapReady]);
 
   // Marker bus: buat / pindah / hapus mengikuti props buses (tiap tick).
   useEffect(() => {
