@@ -1,8 +1,45 @@
-# Monitor Bus TJ — React (FE) + NestJS (BE) — v1.6.0
+# Monitor Bus TJ — React (FE) + NestJS (BE) — v1.7.0
 
 Port halaman tunggal `mqtt-live-7b-browser.html` (v13.26) menjadi aplikasi
 terpisah: frontend React + Vite + TypeScript, backend NestJS + TypeScript.
 **File HTML lama tidak diubah** — proyek ini hidup berdampingan dengannya.
+
+## v1.7.0 — halte di peta Detail Bus bisa diklik (4 Des 2026)
+
+- Klik dot halte di peta Detail Bus → kartu detail singkat: nama + kode
+  halte, ETA bus ini ke halte itu (format sama dengan daftar kedatangan,
+  satu sumber: `upcoming` dari Detail Bus — bukan hitung ulang), status
+  (Halte berikut / Akan datang / Sudah lewat / tidak diketahui), urutan
+  (halte ke-N dari total), tag "Patokan" bila halte itu patokan aktif.
+  Area sentuh 14 px (dot terlihat 5 px) + cincin seleksi pada halte
+  terpilih. Tutup lewat tombol × atau Esc; klik peta kosong tidak
+  menutup (konsisten dengan LiveMap). Tanpa tombol "Jadikan patokan"
+  (mengubah patokan dari Detail Bus akan mengubah daftar di bawahnya
+  secara diam-diam) dan tanpa daftar rute yang lewat halte itu.
+- Tombol "Lihat di daftar kedatangan" di kartu (hanya bila halte ada di
+  daftar): menutup kartu, smooth-scroll ke baris daftar itu, baris
+  berkedip 2 detik. Identitas klik = (kode halte, indeks di arah) —
+  rute loop yang mengulang kode halte yang sama tetap terbedakan.
+- Perbaikan: `BusDetailMap` kini mengimpor `maplibre-gl.css` sendiri
+  (sebelumnya hanya `LiveMap` yang mengimpor — marker bus Detail Bus
+  sempat jadi elemen statis selebar kontainer di luar kanvas saat CSS
+  itu tidak termuat, terungkap oleh harness Playwright).
+- Perbaikan pencarian halte "Kuningan" (4 Des 2026 malam): halte BRT
+  Kuningan H00043P ternyata ADA di seed — tapi terkubur di peringkat
+  pencarian (semua substring seri skor 0, diputus indeks seed 168 dari
+  182, di bawah lipatan dropdown 260 px). Peringkat kini: nama persis
+  dulu (-2), lalu awalan nama (-1), baru substring (0) — ketik
+  "Kuningan" → "H00043P — Kuningan" langsung pertama; "Kuningan 1"
+  mendahului "Lintas Atas Kuningan Mampang". Data: rute "6B"
+  ditambahkan ke H00043P (terverifikasi `GET /v2/route/6` + loop 6K),
+  seed baru H00118P "Flyover Kuningan" (-6.202779, 106.827655; rute
+  6/13E/L13E). Seed kini 183 halte. Verifikasi Playwright dropdown
+  8/8 (ketik → item pertama → klik → patokan berubah).
+- Tes: FE 169/169 (termasuk 10 tes baru `stopCardInfo` + kartu halte,
+  1 tes baru peringkat "Kuningan" + data klaster), tsc bersih;
+  verifikasi Playwright 10/10 (klik halte → kartu → tombol
+  daftar → scroll + flash → tutup kartu → Esc) + 8/8 dropdown
+  pencarian "Kuningan".
 
 ## v1.6.0 — peta Detail Bus + semua bus & lokasi saya (4 Des 2026)
 

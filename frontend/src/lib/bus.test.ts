@@ -58,8 +58,8 @@ function bus(partial: Partial<BusRecord>): BusRecord {
 }
 
 describe("seed data", () => {
-  it("182 halte dan 61 rute dari halaman v13.26", () => {
-    expect(SEED_STOPS.length).toBe(182);
+  it("183 halte dan 61 rute dari halaman v13.26 (+ Flyover Kuningan v1.7.0)", () => {
+    expect(SEED_STOPS.length).toBe(183);
     expect(Object.keys(ROUTE_INFO).length).toBe(61);
     expect(SEED_STOPS[0].code).toBe("H00123P");
   });
@@ -104,10 +104,26 @@ describe("fuzzy", () => {
   it("searchStops: kosong = urutan dataset, cap 200, skor lalu indeks", () => {
     const { results, total } = searchStops("", SEED_STOPS);
     expect(results[0].code).toBe("H00123P");
-    expect(total).toBe(182);
+    expect(total).toBe(183);
     const patra = searchStops("patra", SEED_STOPS);
     expect(patra.results.some((s) => s.name.includes("Patra"))).toBe(true);
     expect(patra.results.some((s) => s.name === "Pasar Santa")).toBe(false);
+  });
+  it("v1.7.0 — 'Kuningan' persis pertama, bukan Lintas Atas (peringkat nama)", () => {
+    const k = searchStops("Kuningan", SEED_STOPS);
+    expect(k.results[0].code).toBe("H00043P");
+    expect(k.results[0].name).toBe("Kuningan");
+    const lower = searchStops("kuningan", SEED_STOPS);
+    expect(lower.results[0].code).toBe("H00043P");
+    // Awalan ("Kuningan 1") mendahului substring tengah nama.
+    const k1 = searchStops("Kuningan 1", SEED_STOPS);
+    expect(k1.results[0].name.startsWith("Kuningan 1")).toBe(true);
+    const idxLintas = k.results.findIndex((s) => s.code === "B02140P");
+    expect(idxLintas).toBeGreaterThan(0);
+    // Data klaster: 6B di Kuningan, Flyover Kuningan ada.
+    expect(SEED_STOPS.find((s) => s.code === "H00043P")?.routes).toContain("6B");
+    const fly = searchStops("flyover kuningan", SEED_STOPS);
+    expect(fly.results[0].code).toBe("H00118P");
   });
   it("parseRefInput eksak saja, tidak menebak", () => {
     expect(parseRefInput("H00123P", SEED_STOPS)?.name).toBe("Mampang Prapatan");

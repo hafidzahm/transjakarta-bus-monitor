@@ -28,6 +28,61 @@ export interface UpcomingCtx {
   refCode?: string;
 }
 
+// --- Kartu halte di peta Detail Bus (v1.7.0) ---
+// Status halte yang diklik, dari perbandingan indeksnya dengan indeks
+// halte berikut di arah yang sama: "next" = halte berikut bus,
+// "upcoming" = masih akan dilewati, "passed" = sudah lewat,
+// "unknown" = arah/halte berikut tidak diketahui (jangan menebak).
+export type StopCardStatus = "next" | "upcoming" | "passed" | "unknown";
+
+export interface StopCardInfo {
+  code: string;
+  name: string;
+  // Indeks 0-based halte ini di direction.stops.
+  index: number;
+  total: number;
+  // ETA bus ini ke halte ini, dari daftar upcoming (sumber yang sama
+  // dengan daftar Kedatangan Bus). null = tidak ada ETA / sudah lewat.
+  etaMin: number | null;
+  status: StopCardStatus;
+  isRef: boolean;
+}
+
+// Info kartu untuk halte yang diklik di peta Detail Bus. Status murni
+// dari urutan halte di arah (tidak butuh daftar upcoming); ETA dan
+// penanda Patokan diambil dari daftar upcoming bila halte itu ada di
+// sana. Loop: identitas klik = (kode, indeks) — kode yang sama bisa
+// muncul 2x di satu arah, dan kemunculan yang lebih dulu memang sudah
+// lewat bila indeksnya di bawah halte berikut.
+export function stopCardInfo(
+  stop: { code: string; name: string; index: number },
+  direction: RouteDirection | null | undefined,
+  upcoming: UpcomingStop[],
+  nextCode: string | undefined,
+  refCode?: string,
+): StopCardInfo {
+  const total = direction?.stops.length ?? 0;
+  const up = upcoming.find((u) => sameCode(u.code, stop.code));
+  const isRef = up ? up.isRef : sameCode(stop.code, refCode);
+  const etaMin = up ? up.etaMin : null;
+  const base: StopCardInfo = {
+    code: stop.code,
+    name: stop.name,
+    index: stop.index,
+    total,
+    etaMin,
+    status: "unknown",
+    isRef,
+  };
+  if (!direction || !nextCode) return base;
+  const nextIdx = direction.stops.findIndex((s) => sameCode(s.code, nextCode));
+  if (nextIdx < 0) return base;
+  return {
+    ...base,
+    status: stop.index < nextIdx ? "passed" : stop.index === nextIdx ? "next" : "upcoming",
+  };
+}
+
 function sameCode(a: string | undefined, b: string | undefined): boolean {
   if (!a || !b) return false;
   return a.toUpperCase() === b.toUpperCase();

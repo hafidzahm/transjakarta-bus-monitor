@@ -1695,7 +1695,7 @@ export function App() {
         pesan live), ETA live dari pesan, perkiraan kecepatan, atau perkiraan jadwal — bukan ETA live bila bukan dari pesan
         live. Halaman HTML v13.26 tidak diubah oleh proyek ini.
         <br />
-        Versi aplikasi: v1.6.0 (peta Detail Bus + garis rute; peta Mode developer: semua bus + lokasi saya).
+        Versi aplikasi: v1.7.0 (halte di peta Detail Bus bisa diklik → kartu detail singkat + tombol ke daftar kedatangan).
         {/* v1.2.14 — tombol Mode developer pindah ke paling bawah,
             atas klarifikasi Abdul 20:11 WIB ("tombol modenya
             maksudku"): tombol ini yang dipindah, bukan panelnya

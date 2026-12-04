@@ -11,11 +11,16 @@
 // - Bus live bergerak mengikuti record yang sama dengan Detail Bus
 //   (App meneruskan record live tiap tick). Tidak ada auto-follow:
 //   peta di-fit sekali saat dibuka + tombol "Pusatkan ke bus".
+// - v1.7.0 — halte bisa diklik (layer sentuh transparan radius 14):
+//   kartu detail singkat (nama, kode, ETA bus ini, status, urutan,
+//   tag Patokan) + tombol "Lihat di daftar kedatangan" bila halte
+//   masih ada di daftar mendatang.
 // - MapLibre dimuat dinamis (seperti mqtt.js di App) + cek WebGL
 //   dulu supaya lingkungan tanpa WebGL (mis. jsdom) tidak crash.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
 import type { BusRecord } from "../lib/bus";
+import { stopCardInfo, type StopCardInfo, type UpcomingStop } from "../lib/busDetail";
 import { MAP_STYLE_URL, type AppTheme } from "../lib/mapStyle";
 import { decodePolyline, straightLineCoords, type LngLat } from "../lib/polyline";
 import {
@@ -28,6 +33,14 @@ import {
 } from "../lib/routeDirections";
 import { setWorkerUrl } from "maplibre-gl";
 import workerCode from "maplibre-gl/dist/maplibre-gl-worker.mjs?raw";
+// v1.7.0 — CSS MapLibre HARUS diimpor di sini juga, bukan hanya di
+// LiveMap: tanpa `.maplibregl-marker { position: absolute }`, marker
+// bus jadi elemen statis selebar kontainer di bawah kanvas (terbukti
+// di harness Playwright: marker 898px lebar, tidak terlihat di peta).
+// Di build produksi CSS-nya memang ikut via LiveMap, tapi bergantung
+// pada efek samping itu rapuh — impor ganda di-dedup bundler.
+import "maplibre-gl/dist/maplibre-gl.css";
+import { BusDetailStopCard } from "./BusDetailStopCard";
 
 let workerBlobUrl: string | null = null;
 try {
@@ -80,9 +93,14 @@ function webglAvailable(): boolean {
   }
 }
 
+type MapEvent = {
+  features?: Array<{ properties?: Record<string, unknown> }>;
+  error?: { message?: string };
+};
+
 type MapLibreMap = {
   addControl: (c: unknown, pos?: string) => void;
-  on: (ev: string, cb: (...args: never[]) => void) => void;
+  on: (ev: string, a: string | ((e: MapEvent) => void), b?: (e: MapEvent) => void) => void;
   addSource: (id: string, src: unknown) => void;
   addLayer: (layer: unknown) => void;
   getSource: (id: string) => { setData: (d: unknown) => void } | undefined;
@@ -96,7 +114,19 @@ type MapLibreMap = {
   getCanvas: () => { style: Record<string, string> };
 };
 
-export function BusDetailMap({ bus, theme }: { bus: BusRecord; theme: AppTheme }) {
+export interface BusDetailMapProps {
+  bus: BusRecord;
+  theme: AppTheme;
+  // Daftar halte sisa perjalanan bus ini (sumber ETA kartu — sama
+  // persis dengan daftar "Kedatangan Bus" di bawah peta).
+  upcoming: UpcomingStop[];
+  refCode: string;
+  now: number;
+  // Bila ada: tombol "Lihat di daftar kedatangan" di kartu.
+  onShowInList?: (code: string) => void;
+}
+
+export function BusDetailMap({ bus, theme, upcoming, refCode, now, onShowInList }: BusDetailMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const markerRef = useRef<{ setLngLat: (c: [number, number]) => void; remove: () => void } | null>(null);
@@ -105,6 +135,9 @@ export function BusDetailMap({ bus, theme }: { bus: BusRecord; theme: AppTheme }
   const [detail, setDetail] = useState<RouteDetail | null>(null);
   const [mapError, setMapError] = useState("");
   const [mapReady, setMapReady] = useState(false);
+  // v1.7.0 — halte yang diklik di peta (identitas = kode + indeks di
+  // arah, karena kode bisa muncul 2x di rute loop).
+  const [selStop, setSelStop] = useState<{ code: string; index: number } | null>(null);
 
   // Ambil detail rute bus ini sekali saat dibuka (sumber garis rute).
   useEffect(() => {
@@ -129,9 +162,48 @@ export function BusDetailMap({ bus, theme }: { bus: BusRecord; theme: AppTheme }
     };
   }, [bus.route]);
 
-  const chosen = detail ? chooseDirectionForBus(bus, detail) : null;
-  const line = lineForDirection(chosen?.direction ?? null);
+  const chosen = useMemo(
+    () => (detail ? chooseDirectionForBus(bus, detail) : null),
+    // Klasifikasi hanya bergantung pada halte/trip bus + detail rute —
+    // memo supaya effect garis tidak jalan ulang tiap tick `now`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [detail, bus.nextStop, bus.prevStop, bus.tripHead, bus.tripId],
+  );
+  const line = useMemo(() => lineForDirection(chosen?.direction ?? null), [chosen]);
   const routeColor = bus.routeColor ? "#" + String(bus.routeColor).replace("#", "") : "#2f7de1";
+
+  // v1.7.0 — info kartu halte terpilih; null bila halte tidak lagi
+  // cocok dengan arah saat ini (kartu tidak dirender).
+  let cardInfo: StopCardInfo | null = null;
+  if (selStop && chosen?.direction) {
+    const s = chosen.direction.stops[selStop.index];
+    if (s && s.code.toUpperCase() === selStop.code.toUpperCase()) {
+      cardInfo = stopCardInfo(
+        { code: selStop.code, name: s.name || selStop.code, index: selStop.index },
+        chosen.direction,
+        upcoming,
+        bus.nextStop?.code,
+        refCode,
+      );
+    }
+  }
+
+  // v1.7.0 — Esc menutup kartu (sama seperti kartu halte peta utama).
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelStop(null);
+    };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, []);
+
+  // v1.7.0 — ganti bus/arah: bila halte terpilih tidak ada lagi di
+  // arah saat ini (kode di indeks itu berubah), tutup kartu.
+  useEffect(() => {
+    if (!selStop) return;
+    const cur = chosen?.direction?.stops[selStop.index];
+    if (!cur || cur.code.toUpperCase() !== selStop.code.toUpperCase()) setSelStop(null);
+  }, [selStop, chosen]);
 
   // Init peta sekali (setelah detail rute selesai dimuat, apapun hasilnya).
   useEffect(() => {
@@ -155,6 +227,21 @@ export function BusDetailMap({ bus, theme }: { bus: BusRecord; theme: AppTheme }
         map = m;
         mapRef.current = m;
         m.addControl(new ml.NavigationControl({ visualizePitch: false }), "top-right");
+        // v1.7.0 — klik halte: buka kartu detail singkat. Layer sentuh
+        // transparan "detail-stops-hit" dibuat di effect garis; handler
+        // boleh didaftarkan sebelum layer ada (dicocokkan per id).
+        m.on("click", "detail-stops-hit", (e) => {
+          const props = e.features?.[0]?.properties;
+          const code = props?.code !== undefined && props.code !== null ? String(props.code) : "";
+          const index = props?.index !== undefined ? Number(props.index) : NaN;
+          if (code && !isNaN(index)) setSelStop({ code, index });
+        });
+        m.on("mouseenter", "detail-stops-hit", () => {
+          m.getCanvas().style.cursor = "pointer";
+        });
+        m.on("mouseleave", "detail-stops-hit", () => {
+          m.getCanvas().style.cursor = "";
+        });
         m.on("load", () => {
           if (!cancelled) setMapReady(true);
         });
@@ -198,7 +285,7 @@ export function BusDetailMap({ bus, theme }: { bus: BusRecord; theme: AppTheme }
         const ml = await import("maplibre-gl");
         if (!mapRef.current) return;
         // Hapus layer lama bila ada (ganti arah / ganti tema).
-        for (const id of ["detail-route-line", "detail-stops"]) {
+        for (const id of ["detail-route-line", "detail-stops", "detail-stops-hit"]) {
           try {
             if (map.getLayer(id)) map.removeLayer(id);
           } catch {
@@ -229,10 +316,12 @@ export function BusDetailMap({ bus, theme }: { bus: BusRecord; theme: AppTheme }
             type: "geojson",
             data: {
               type: "FeatureCollection",
-              features: stops.map((s) => ({
+              // v1.7.0 — feature membawa kode + indeks (identitas klik;
+              // indeks = urutan di arah, penting untuk rute loop).
+              features: stops.map((s, i) => ({
                 type: "Feature",
                 geometry: { type: "Point", coordinates: [s.lon, s.lat] },
-                properties: { name: s.name },
+                properties: { name: s.name, code: s.code, index: s.index ?? i },
               })),
             },
           });
@@ -241,11 +330,19 @@ export function BusDetailMap({ bus, theme }: { bus: BusRecord; theme: AppTheme }
             type: "circle",
             source: "detail-stops-src",
             paint: {
-              "circle-radius": 4,
+              "circle-radius": 5,
               "circle-color": "#ffffff",
               "circle-stroke-color": routeColor,
               "circle-stroke-width": 2,
             },
+          });
+          // v1.7.0 — layer sentuh transparan (radius 14) supaya titik
+          // halte gampang diketuk di HP; klik ditangani di init effect.
+          map.addLayer({
+            id: "detail-stops-hit",
+            type: "circle",
+            source: "detail-stops-src",
+            paint: { "circle-radius": 14, "circle-color": "#ffffff", "circle-opacity": 0 },
           });
         }
         // Fit sekali saat garis pertama kali tampil.
@@ -275,6 +372,50 @@ export function BusDetailMap({ bus, theme }: { bus: BusRecord; theme: AppTheme }
     };
     void apply();
   }, [mapReady, line, chosen, routeColor, theme]);
+
+  // v1.7.0 — cincin penanda halte terpilih (tambah ulang setelah
+  // setStyle, sama seperti garis; dihapus bila kartu ditutup).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    try {
+      if (map.getLayer("detail-stop-sel")) map.removeLayer("detail-stop-sel");
+    } catch {
+      /* abaikan */
+    }
+    try {
+      if (map.getSource("detail-stop-sel")) map.removeSource("detail-stop-sel");
+    } catch {
+      /* abaikan */
+    }
+    const sel =
+      selStop && chosen?.direction
+        ? chosen.direction.stops[selStop.index]?.code.toUpperCase() === selStop.code.toUpperCase()
+          ? chosen.direction.stops[selStop.index]
+          : null
+        : null;
+    if (!sel || sel.lat === undefined || sel.lon === undefined) return;
+    try {
+      map.addSource("detail-stop-sel", {
+        type: "geojson",
+        data: { type: "Feature", geometry: { type: "Point", coordinates: [sel.lon, sel.lat] }, properties: {} },
+      });
+      map.addLayer({
+        id: "detail-stop-sel",
+        type: "circle",
+        source: "detail-stop-sel",
+        paint: {
+          "circle-radius": 11,
+          "circle-color": "#ffffff",
+          "circle-opacity": 0,
+          "circle-stroke-color": routeColor,
+          "circle-stroke-width": 3,
+        },
+      });
+    } catch {
+      /* abaikan */
+    }
+  }, [mapReady, selStop, chosen, routeColor, theme]);
 
   // Marker bus: buat sekali, pindah mengikuti record live tiap tick.
   useEffect(() => {
@@ -342,6 +483,25 @@ export function BusDetailMap({ bus, theme }: { bus: BusRecord; theme: AppTheme }
             </button>
             <span className="small live-map-count">{sourceLabel}</span>
           </div>
+          {cardInfo && (
+            <BusDetailStopCard
+              info={cardInfo}
+              bus={bus}
+              now={now}
+              onClose={() => setSelStop(null)}
+              // v1.7.0 — tombol "Lihat di daftar" juga MENUTUP kartu
+              // (D2: tutup kartu + scroll ke baris); sebelumnya hanya
+              // scroll/flash yang jalan dan kartu tetap terbuka.
+              onShowInList={
+                onShowInList
+                  ? (code) => {
+                      setSelStop(null);
+                      onShowInList(code);
+                    }
+                  : undefined
+              }
+            />
+          )}
         </>
       )}
     </div>

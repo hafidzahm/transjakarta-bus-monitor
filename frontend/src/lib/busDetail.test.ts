@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import type { BusRecord } from "./bus";
 import type { RouteDirection } from "./routeDirections";
-import { buildUpcomingStops, formatBusType } from "./busDetail";
+import { buildUpcomingStops, formatBusType, stopCardInfo, type UpcomingStop } from "./busDetail";
 
 const NAMES: Record<string, string> = {
   H00049P: "Duren Tiga",
@@ -120,6 +120,55 @@ describe("buildUpcomingStops — kasus kosong", () => {
   it("tanpa halte berikutnya -> []", () => {
     const b = bus({ nextStop: null, stops: [{ parent_stop_id: "H00123P", eta: 1 }] });
     expect(buildUpcomingStops(b, { stopName, directions: [DIRECTION] })).toEqual([]);
+  });
+});
+
+describe("stopCardInfo — kartu halte peta Detail Bus (v1.7.0)", () => {
+  const UPCOMING: UpcomingStop[] = [
+    { code: "H00123P", name: "Mampang Prapatan", etaMin: 4, isRef: true },
+    { code: "B06782P", name: "Mampang 10", etaMin: 6, isRef: false },
+    { code: "B00938P", name: "Jln. Bina Harapan", etaMin: 9, isRef: false },
+  ];
+  it("halte berikut: status next, ETA + isRef dari upcoming", () => {
+    const info = stopCardInfo({ code: "H00123P", name: "Mampang Prapatan", index: 1 }, DIRECTION, UPCOMING, "H00123P", "H00123P");
+    expect(info).toEqual({ code: "H00123P", name: "Mampang Prapatan", index: 1, total: 4, etaMin: 4, status: "next", isRef: true });
+  });
+  it("halte sesudahnya: status upcoming, ETA dari upcoming", () => {
+    const info = stopCardInfo({ code: "B00938P", name: "Jln. Bina Harapan", index: 3 }, DIRECTION, UPCOMING, "H00123P");
+    expect(info.status).toBe("upcoming");
+    expect(info.etaMin).toBe(9);
+    expect(info.isRef).toBe(false);
+  });
+  it("halte sebelumnya: status passed, ETA null (tidak ada di upcoming)", () => {
+    const info = stopCardInfo({ code: "H00049P", name: "Duren Tiga", index: 0 }, DIRECTION, UPCOMING, "H00123P");
+    expect(info.status).toBe("passed");
+    expect(info.etaMin).toBeNull();
+  });
+  it("upcoming kosong: status tetap dari indeks, ETA null", () => {
+    const info = stopCardInfo({ code: "B06782P", name: "Mampang 10", index: 2 }, DIRECTION, [], "H00123P");
+    expect(info.status).toBe("upcoming");
+    expect(info.etaMin).toBeNull();
+  });
+  it("tanpa arah / halte berikut tak dikenal: status unknown, jangan menebak", () => {
+    expect(stopCardInfo({ code: "H00123P", name: "Mampang Prapatan", index: 1 }, null, UPCOMING, "H00123P").status).toBe("unknown");
+    expect(stopCardInfo({ code: "H00123P", name: "Mampang Prapatan", index: 1 }, DIRECTION, UPCOMING, undefined).status).toBe("unknown");
+    expect(stopCardInfo({ code: "H00123P", name: "Mampang Prapatan", index: 1 }, DIRECTION, UPCOMING, "XXXXXX").status).toBe("unknown");
+  });
+  it("loop: kode sama muncul 2x — kemunculan pertama sudah lewat, kedua masih mendatang", () => {
+    const loop: RouteDirection = {
+      ...DIRECTION,
+      stops: [
+        { code: "H00123P", name: "Mampang Prapatan", index: 0 },
+        { code: "B06782P", name: "Mampang 10", index: 1 },
+        { code: "H00123P", name: "Mampang Prapatan", index: 2 },
+      ],
+    };
+    expect(stopCardInfo({ code: "H00123P", name: "Mampang Prapatan", index: 0 }, loop, UPCOMING, "B06782P").status).toBe("passed");
+    expect(stopCardInfo({ code: "H00123P", name: "Mampang Prapatan", index: 2 }, loop, UPCOMING, "B06782P").status).toBe("upcoming");
+  });
+  it("isRef jatuh ke refCode bila halte tidak ada di upcoming", () => {
+    const info = stopCardInfo({ code: "H00049P", name: "Duren Tiga", index: 0 }, DIRECTION, UPCOMING, "H00123P", "H00049P");
+    expect(info.isRef).toBe(true);
   });
 });
 

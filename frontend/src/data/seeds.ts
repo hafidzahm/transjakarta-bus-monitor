@@ -2049,6 +2049,7 @@ export const SEED_STOPS: SeedStop[] = [
       "4D",
       "6",
       "6A",
+      "6B",
       "6C",
       "6H",
       "6K",
@@ -2206,6 +2207,18 @@ export const SEED_STOPS: SeedStop[] = [
     "routes": [
       "1",
       "51ST"
+    ],
+    "type": "halte"
+  },
+  {
+    "code": "H00118P",
+    "name": "Flyover Kuningan",
+    "lat": -6.202779,
+    "lon": 106.827655,
+    "routes": [
+      "6",
+      "13E",
+      "L13E"
     ],
     "type": "halte"
   }
