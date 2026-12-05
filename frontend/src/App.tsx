@@ -1574,12 +1574,17 @@ export function App() {
             <button
               type="button"
               className="conn-dot"
-              style={{ backgroundColor: connected ? "var(--color-live)" : "var(--color-stale)" }}
               aria-expanded={connInfoOpen}
               aria-label={connInfoOpen ? "Sembunyikan info koneksi" : "Tampilkan info koneksi"}
               title={connected ? "Tersambung live" : "Tidak tersambung"}
               onClick={toggleConnInfo}
-            />
+            >
+              <span
+                className="conn-dot-visual"
+                style={{ backgroundColor: connected ? "var(--color-live)" : "var(--color-stale)" }}
+                aria-hidden="true"
+              />
+            </button>
           </div>
           {connInfoOpen && (
             <div className={connected ? "conn-info" : "conn-banner"} role="status">
