@@ -788,13 +788,38 @@ export function hexToCss(c: unknown): string {
   return "#" + s.toLowerCase();
 }
 
-export function textOnBg(hexCss: string): string {
-  if (!hexCss) return "";
-  const r = parseInt(hexCss.slice(1, 3), 16);
-  const g = parseInt(hexCss.slice(3, 5), 16);
-  const b = parseInt(hexCss.slice(5, 7), 16);
-  const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-  return lum > 140 ? "#111111" : "#ffffff";
+// Kontras WCAG 2.x — menggantikan pemilihan berbasis YIQ yang tidak aman:
+// #1BAC47 dan #45A49E lolos ambang YIQ 140 sebagai "terang" padahal teks
+// putih di atasnya hanya 2,98:1 (di bawah minimum 4,5:1 untuk teks kecil).
+// fgForBg mengembalikan "#111111" atau "#ffffff", yang kontrasnya paling
+// tinggi terhadap bg (yang lolos 4,5:1 bila ada).
+export function relativeLuminance(hexCss: string): number {
+  const css = hexToCss(hexCss);
+  if (!css) return 0;
+  const ch = (i: number): number => {
+    const v = parseInt(css.slice(i, i + 2), 16) / 255;
+    return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * ch(1) + 0.7152 * ch(3) + 0.0722 * ch(5);
+}
+
+export function contrastRatio(fg: string, bg: string): number {
+  const a = relativeLuminance(fg);
+  const b = relativeLuminance(bg);
+  const hi = Math.max(a, b);
+  const lo = Math.min(a, b);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+export function fgForBg(bg: string): string {
+  const css = hexToCss(bg);
+  if (!css) return "#111111";
+  const black = contrastRatio("#111111", css);
+  const white = contrastRatio("#ffffff", css);
+  if (black >= 4.5 && white >= 4.5) return black >= white ? "#111111" : "#ffffff";
+  if (black >= 4.5) return "#111111";
+  if (white >= 4.5) return "#ffffff";
+  return black >= white ? "#111111" : "#ffffff";
 }
 
 export function bannerTextFromRoute(route: Record<string, unknown> | null | undefined): string {
@@ -832,7 +857,7 @@ export function routeBannerFromData(
   const text = bannerTextFromRoute(route);
   const bg = bannerColorFromRoute(route);
   if (!text && !bg) return null;
-  const fg = bg ? textOnBg(bg) : "";
+  const fg = bg ? fgForBg(bg) : "";
   return { text: text || "Pengalihan rute " + chip, bg, fg };
 }
 
