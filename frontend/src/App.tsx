@@ -58,7 +58,7 @@ import { RouteSearch } from "./components/RouteSearch";
 import { CorridorPicker } from "./components/CorridorPicker";
 import { corridorCenter, corridorLong, corridorRouteLines, corridorStops, halteMapLines, halteMapStops } from "./lib/corridors";
 import { resolveInitialView } from "./lib/viewMode";
-import { detailStateOf, pushHistoryState, replaceHistoryState } from "./lib/detailHistory";
+import { detailStateOf, goBackEntries, pushHistoryState, replaceHistoryState } from "./lib/detailHistory";
 import { SearchCarousel } from "./components/SearchCarousel";
 
 
@@ -1306,16 +1306,37 @@ export function App() {
     else detailHistoryRef.current = pushHistoryState({ tjDetail: bodyNo });
   }, []);
   const closeDetail = useCallback(() => {
+    // v1.9.5 (#21) — mekanisme B: state dibersihkan langsung, lalu
+    // pop entri history supaya tidak basi (1 entri, +1 bila kartu
+    // halte terbuka). Bila pushState dulu gagal (entry tidak ada),
+    // jangan panggil history.back() — dari daftar, back harus keluar
+    // aplikasi, bukan mundur melewati entry awal. popstate yang
+    // menyusul jadi no-op (Detail sudah tertutup).
+    const hadEntry = detailHistoryRef.current;
+    const hadCardEntry = detailStopCardEntryRef.current;
+    detailStopCardEntryRef.current = false;
+    detailHistoryRef.current = false;
+    selectedBodyNoRef.current = null;
     setSelectedBodyNo(null);
     setDetailSnapshot(null);
+    if (hadEntry) goBackEntries(hadCardEntry ? 2 : 1);
   }, []);
   // v1.9.2 (M15, #13) — tombol Mode developer dari view Detail Bus:
   // kembali ke daftar dengan panel terbuka. Bukan toggle: bila panel
   // sudah aktif, ia tetap terbuka (bukan malah tertutup).
   const openDevFromDetail = useCallback(() => {
+    // v1.9.5 (#21) — sama seperti closeDetail: bersihkan state +
+    // pop entri history (1, +1 bila kartu halte terbuka) supaya
+    // tidak ada entri basi saat kembali ke daftar.
+    const hadEntry = detailHistoryRef.current;
+    const hadCardEntry = detailStopCardEntryRef.current;
+    detailStopCardEntryRef.current = false;
+    detailHistoryRef.current = false;
+    selectedBodyNoRef.current = null;
     setSelectedBodyNo(null);
     setDetailSnapshot(null);
     setDevMode(true);
+    if (hadEntry) goBackEntries(hadCardEntry ? 2 : 1);
   }, []);
   // v1.9.5 (#21) — tombol back HP/browser di Detail Bus: popstate
   // menutup Detail (tanpa history.back() — kita sudah sedang kembali).
