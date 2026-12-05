@@ -117,20 +117,21 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     expect(screen.queryByRole("table")).toBeInTheDocument();
   });
 
-  it("v1.2.20 — lipatan filter: default tersembunyi, tombol HANYA panah, pilihan tersimpan", async () => {
+  it("v1.9.2 (M2) — lipatan filter: default tersembunyi, tombol berlabel 'Filter ▾/▴', pilihan tersimpan", async () => {
     localStorage.removeItem("tjFiltersOpen");
     render(<App />);
     expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
-    // Default tersembunyi (v1.2.20): chip rute tidak tampil, tombol
-    // hanya panah bawah (aria-label untuk pembaca layar).
+    // Default tersembunyi (v1.2.20): chip rute tidak tampil; tombol
+    // kini berlabel "Filter ▾" (v1.9.2 M2 — menimpa panah saja v1.2.20;
+    // aria-label untuk pembaca layar tetap ada).
     expect(screen.queryByRole("button", { name: "Semua rute" })).not.toBeInTheDocument();
     const toggle = screen.getByRole("button", { name: "Tampilkan filter" });
-    expect(toggle.textContent).toBe("▾");
+    expect(toggle.textContent).toBe("Filter ▾");
     fireEvent.click(toggle);
     expect(screen.getByRole("button", { name: "Semua rute" })).toBeInTheDocument();
     expect(localStorage.getItem("tjFiltersOpen")).toBe("1");
     const toggle2 = screen.getByRole("button", { name: "Sembunyikan filter" });
-    expect(toggle2.textContent).toBe("▴");
+    expect(toggle2.textContent).toBe("Filter ▴");
     fireEvent.click(toggle2);
     expect(screen.queryByRole("button", { name: "Semua rute" })).not.toBeInTheDocument();
     expect(localStorage.getItem("tjFiltersOpen")).toBe("0");
