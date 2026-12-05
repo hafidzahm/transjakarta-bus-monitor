@@ -14,6 +14,10 @@
      --color-primary (#2f7de1, putih 4,08:1) tetap untuk legenda "Bus live"
      yang memakai warna sebagai TEKS (4,71:1, lolos) — jangan disamakan. */
   --color-btn-primary: #1d5cb8;
+  /* H2: warna halte/lokasi saya — legenda + stroke dot + dot lokasi.
+     Gelap #6ea8fe (7,8:1 di #0b0f14); terang #155e9c (6,3:1 di #f4f6f8,
+     dan berbeda jelas dari legenda bus terang #1d5cb8). */
+  --color-stop: #6ea8fe;
   --color-accent: oklch(65% 0.25 30);
   --color-neutral-50: #0b0f14;
   --color-neutral-100: #161e2a;
@@ -63,6 +67,7 @@
   --color-primary: #1d5cb8;
   --color-primary-dark: #174a94;
   --color-btn-primary: #1d5cb8;
+  --color-stop: #155e9c;
   --color-neutral-50: #f4f6f8;
   --color-neutral-100: #ffffff;
   --color-neutral-200: #d7dee6;
@@ -444,13 +449,13 @@ body {
 .live-map-count { flex: 1; }
 .live-map-legend { display: flex; flex-wrap: wrap; gap: 12px; margin: var(--space-xs) 0; }
 .live-map-legend-bus { color: var(--color-primary); font-weight: 700; }
-.live-map-legend-stop { color: #1d5cb8; font-weight: 700; }
+.live-map-legend-stop { color: var(--color-stop); font-weight: 700; }
 .live-map-legend-ref { color: var(--color-live); font-weight: 700; }
-.live-map-legend-me { color: #1d5cb8; font-weight: 700; }
+.live-map-legend-me { color: var(--color-stop); font-weight: 700; }
 /* v1.6.0 — titik biru lokasi saya (seperti aplikasi peta pada umumnya). */
 .live-map-my-location {
   width: 16px; height: 16px; border-radius: 50%;
-  background: #1d5cb8; border: 3px solid #fff;
+  background: var(--color-stop); border: 3px solid #fff;
   box-shadow: 0 0 0 2px rgba(29, 92, 184, 0.4), 0 1px 4px rgba(0, 0, 0, 0.4);
 }
 
