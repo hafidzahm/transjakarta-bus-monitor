@@ -80,7 +80,11 @@ describe("LiveMap scope refStop (v1.8.0)", () => {
   });
   it("mode semua-bus: tombol Lokasi saya + legenda tetap ada, tanpa wrapper ringkas", () => {
     const { container } = renderMap("all");
-    expect(screen.getByText("Lokasi saya")).toBeTruthy();
+    // L3: emoji 📍 di tombol kini aria-hidden — teks "Lokasi saya" ada di
+    // tombol DAN di entri legenda (dulu tombol tidak terhitung karena
+    // emoji ikut dalam teksnya), jadi keduanya dicari eksplisit.
+    expect(screen.getByRole("button", { name: "Lokasi saya" })).toBeTruthy();
+    expect(screen.getAllByText("Lokasi saya")).toHaveLength(2);
     expect(container.querySelector(".embedded-map")).toBeNull();
   });
 });

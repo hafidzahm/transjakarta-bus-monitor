@@ -59,4 +59,12 @@ describe("CorridorPicker", () => {
     expect((input as HTMLInputElement).value).toBe("6 — Ragunan - Galunggung");
     expect(screen.getByText(/Koridor 6 — Ragunan - Galunggung/)).toBeTruthy();
   });
+  it("M6 — label 'Koridor:' terasosiasi dengan input (klik label fokus di browser)", () => {
+    setup();
+    // getByLabelText membuktikan asosiasi label↔input; perilaku fokus
+    // saat label diklik diverifikasi di browser (test-keyboard.mjs),
+    // karena klik sintetis jsdom tidak menjalankan aktivasi label.
+    const input = screen.getByLabelText("Koridor:") as HTMLInputElement;
+    expect(input.id).toBe("corridorSearch");
+  });
 });
