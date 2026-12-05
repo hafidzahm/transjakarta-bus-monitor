@@ -163,6 +163,11 @@ body {
    tertinggi, tapi kartu lain tidak meregang. */
 .search-carousel-track { display: flex; align-items: flex-start; transition: transform 250ms ease-in-out; }
 .search-carousel-slide { flex: 0 0 100%; min-width: 0; }
+/* H6: slide non-aktif (aria-hidden) tidak boleh bisa difokuskan —
+   React 18.3.1 tidak mendukung prop inert, jadi pakai visibility:
+   slide tetap menempati lebar 100% (animasi geser tidak rusak),
+   kontennya keluar dari tab order dan pembaca layar. */
+.search-carousel-slide[aria-hidden="true"] { visibility: hidden; }
 .search-carousel-nav { display: flex; align-items: center; justify-content: center; gap: var(--space-xs); margin-top: var(--space-sm); }
 .search-carousel-dots { display: flex; gap: 8px; }
 .search-carousel-dot { background: none; border: 0; color: var(--color-neutral-700); font-size: 14px; min-width: 32px; min-height: 44px; cursor: pointer; }
