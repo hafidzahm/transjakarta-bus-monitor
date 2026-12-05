@@ -1408,7 +1408,7 @@ export function App() {
           lewat `order` di index.css (main 1, .hero 2, footer 3). */}
       <div className="hero">
         <h1>Monitor Bus TJ — Live</h1>
-        <p className="subtitle">Port React dari halaman v13.26 · data live dari MQTT Transjakarta · estimasi selalu berlabel sumber</p>
+        <p className="subtitle">Data live dari MQTT Transjakarta · Estimasi selalu berlabel sumber</p>
       </div>
       <main>
         <section className="panel" aria-label="Pencarian">
@@ -1963,8 +1963,9 @@ export function App() {
               </div>
             </div>
             <p className="small">
-              Token tidak pernah ditampilkan di sini. Broker: {brokerRef.current} · Topik: {topicsInfo.count} (sumber:{" "}
-              {topicsInfo.source}) · Bus tersimpan: {storeRef.current.buses.size} · Status: {connStatus}
+              Token tidak pernah ditampilkan di sini. Broker: {brokerRef.current} · Port React dari halaman v13.26 (halaman
+              HTML v13.26 tidak diubah oleh proyek ini) · Topik: {topicsInfo.count} (sumber: {topicsInfo.source}) · Bus
+              tersimpan: {storeRef.current.buses.size} · Status: {connStatus}
             </p>
             <p className="small">
               Mode API:{" "}
@@ -2004,9 +2005,11 @@ export function App() {
       </main>
 
       <footer className="small">
-        Data live dari MQTT Transjakarta (broker {brokerRef.current}). Estimasi selalu berlabel sumber: ETA server (dari
-        pesan live), ETA live dari pesan, perkiraan kecepatan, atau perkiraan jadwal — bukan ETA live bila bukan dari pesan
-        live. Halaman HTML v13.26 tidak diubah oleh proyek ini.
+        {/* v1.9.2 (L5, #13) — footer dipangkas ke pernyataan kejujuran
+            (disetujui Abdul, Q6): "v13.26" dan URL broker pindah ke
+            panel Mode developer; rincian sumber ETA tetap ada di tiap
+            kartu bus. */}
+        Data live dari MQTT Transjakarta · Estimasi selalu berlabel sumber.
         <br />
         Versi aplikasi: v1.9.1 (perbaikan desain Gelombang 1: kontras &amp; keyboard).
         {/* v1.2.14 — tombol Mode developer pindah ke paling bawah,
