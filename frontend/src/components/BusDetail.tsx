@@ -33,6 +33,9 @@ export interface BusDetailProps {
   lost?: boolean;
   theme: AppTheme;
   onBack: () => void;
+  // v1.9.5 (#21) — diteruskan ke BusDetailMap: kartu halte memberi tahu
+  // App apakah entry history-nya ada.
+  onStopCardHistoryChange?: (hasEntry: boolean) => void;
 }
 
 function etaNode(etaMin: number | null, bus: BusRecord, now: number) {
@@ -56,7 +59,7 @@ function etaNode(etaMin: number | null, bus: BusRecord, now: number) {
   );
 }
 
-export function BusDetail({ bus, now, refStop, stopName, stopListType, directions, dirTripId = null, dirConfidence = null, lost = false, theme, onBack }: BusDetailProps) {
+export function BusDetail({ bus, now, refStop, stopName, stopListType, directions, dirTripId = null, dirConfidence = null, lost = false, theme, onBack, onStopCardHistoryChange }: BusDetailProps) {
   const rc = routeColors(bus.route || "?", bus.routeColor, bus.routeTextColor);
   const typeText = formatBusType(bus.type);
   const headText = (bus.tripHead || "").trim().toUpperCase();
@@ -117,7 +120,7 @@ export function BusDetail({ bus, now, refStop, stopName, stopListType, direction
           {[dirTripId ? `Trip ${dirTripId}` : null, dirConfidence ? `Arah ${dirConfidence}` : null].filter(Boolean).join(" · ")}
         </p>
       )}
-      <BusDetailMap bus={bus} theme={theme} upcoming={upcoming} refCode={refStop.code} now={now} onShowInList={showStopInList} />
+      <BusDetailMap bus={bus} theme={theme} upcoming={upcoming} refCode={refStop.code} now={now} onShowInList={showStopInList} onStopCardHistoryChange={onStopCardHistoryChange} />
       <h3 className="bus-detail-section">Kedatangan Bus</h3>
       <p className="small">
         Waktu kedatangan bus dapat bervariasi tergantung pada kondisi lalu lintas, kondisi bus, dan koneksi

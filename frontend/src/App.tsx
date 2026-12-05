@@ -1357,6 +1357,13 @@ export function App() {
     window.addEventListener("popstate", h);
     return () => window.removeEventListener("popstate", h);
   }, []);
+  // v1.9.5 (#21) — kartu halte di peta Detail memberi tahu App apakah
+  // entry history-nya ada, supaya closeDetail/openDevFromDetail mem-pop
+  // jumlah entri yang tepat (1, atau 2 bila kartu terbuka). Hanya ref,
+  // tidak memicu render ulang.
+  const onDetailStopCardHistoryChange = useCallback((hasEntry: boolean) => {
+    detailStopCardEntryRef.current = hasEntry;
+  }, []);
   // Kamus kode -> nama untuk daftar kedatangan detail: daftar halte
   // yang sama yang sudah dipakai aplikasi (seed + tambahan dari API).
   const stopNameOf = useCallback((code: string) => {
@@ -1491,6 +1498,7 @@ export function App() {
             lost={!liveBus}
             theme={theme}
             onBack={closeDetail}
+            onStopCardHistoryChange={onDetailStopCardHistoryChange}
           />
           {/* v1.9.2 (M15, #13) — footer di view Detail Bus: toggle tema
               + Mode developer, supaya tema bisa diganti tanpa menekan
