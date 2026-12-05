@@ -1413,10 +1413,11 @@ export function App() {
           </SearchCarousel>
           {/* v1.2.20 — tombol lipatan filter HANYA panah (revisi Abdul
               20:32 WIB): ▾ = filter tersembunyi, ketuk untuk tampil;
-              ▴ = filter tampil, ketuk untuk sembunyi. Tanpa kata
-              "Filter" dan tanpa ringkasan — jadi satu baris tombol
-              panah saja di bawah kartu pencarian. aria-label tetap ada
-              untuk pembaca layar (tidak tampil di layar). */}
+              ▴ = filter tampil, ketuk untuk sembunyi.
+              v1.9.2 (M2) — tambah label teks "Filter" (disetujui lewat
+              Q1 Gelombang 2): fungsi tombol kini terbaca tanpa
+              mengetuk; menimpa keputusan v1.2.20 yang panah saja.
+              aria-label + aria-expanded dipertahankan. */}
           <div className="btn-row">
             <button
               type="button"
@@ -1425,7 +1426,7 @@ export function App() {
               aria-label={filtersOpen ? "Sembunyikan filter" : "Tampilkan filter"}
               onClick={toggleFilters}
             >
-              {filtersOpen ? "▴" : "▾"}
+              Filter {filtersOpen ? "▴" : "▾"}
             </button>
           </div>
           {filtersOpen && !isRouteMode && !isCorridorMode && (
