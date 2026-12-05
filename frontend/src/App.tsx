@@ -851,13 +851,15 @@ export function App() {
   // latar belakang, tanpa API call baru); garis/halte muncul progresif
   // seiring detail tiba. Rute yang detailnya gagal -> tidak ada
   // garis/haltenya (jujur, tanpa data karangan).
+  // Gelombang 3 (issue #15): garis + halte ikut chip filter rute
+  // (filterRoute) — pilih rute -> hanya garis + halte rute itu.
   const refStopStops = useMemo(
-    () => halteMapStops(refStop, routeDetailsById, stopList),
-    [refStop, routeDetailsById, stopList],
+    () => halteMapStops(refStop, routeDetailsById, stopList, filterRoute),
+    [refStop, routeDetailsById, stopList, filterRoute],
   );
   const refStopLines = useMemo(
-    () => halteMapLines(refStop, routeDetailsById),
-    [refStop, routeDetailsById],
+    () => halteMapLines(refStop, routeDetailsById, filterRoute),
+    [refStop, routeDetailsById, filterRoute],
   );
 
   // Peta Rute (issue #4): halte rute + garis + bus rute terpilih,
