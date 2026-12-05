@@ -30,6 +30,14 @@ permissions:
 jobs:
   build-release:
     runs-on: ubuntu-latest
+    # Env var TJ (v1.9.4): dibaca frontend dari VITE_* saat build/test.
+    # Nilainya dari GitHub Secrets (dibuat Abdul di Settings) — tidak pernah
+    # tertulis di repo. Tanpa secret ini build frontend gagal dengan jelas
+    # (plugin require-tj-env di vite.config.ts), bukan diam-diam rusak.
+    env:
+      VITE_TJ_API: ${{ secrets.VITE_TJ_API }}
+      VITE_DEVICE_ID: ${{ secrets.VITE_DEVICE_ID }}
+      VITE_BROKER_FALLBACK: ${{ secrets.VITE_BROKER_FALLBACK }}
     steps:
       - uses: actions/checkout@v5
 
