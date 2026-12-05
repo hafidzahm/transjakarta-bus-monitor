@@ -149,7 +149,7 @@ export function BusTable({ rows, emptyState, refStop, hiddenCols, now, stopListT
                   : n === 10
                     ? `Estimasi ke ${refStop.name}`
                     : label;
-              return <th key={n}>{text}</th>;
+              return <th key={n} scope="col">{text}</th>;
             })}
           </tr>
         </thead>
@@ -195,6 +195,18 @@ export function BusTable({ rows, emptyState, refStop, hiddenCols, now, stopListT
                 key={b.id}
                 className={onRowClick ? "bus-row-clickable" : undefined}
                 onClick={onRowClick ? () => onRowClick(b) : undefined}
+                {...(onRowClick
+                  ? {
+                      role: "button" as const,
+                      tabIndex: 0,
+                      onKeyDown: (e: React.KeyboardEvent) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          onRowClick(b);
+                        }
+                      },
+                    }
+                  : {})}
               >
                 {visible(1) && <td>{timeHuman}</td>}
                 {visible(2) && (
