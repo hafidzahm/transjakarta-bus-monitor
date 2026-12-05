@@ -20,6 +20,9 @@ export function RouteSearch({ routes, selected, onSelect, routesSource }: RouteS
   const [open, setOpen] = useState(false);
   const [results, setResults] = useState<RouteSearchItem[]>([]);
   const [note, setNote] = useState<string | null>(null);
+  // M7 — opsi aktif untuk navigasi keyboard (ArrowUp/Down + Enter).
+  // -1 = tidak ada opsi aktif.
+  const [active, setActive] = useState(-1);
   const timerRef = useRef<number | null>(null);
   const hideRef = useRef<number | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -27,6 +30,16 @@ export function RouteSearch({ routes, selected, onSelect, routesSource }: RouteS
   latestInput.current = input;
   const routesRef = useRef(routes);
   routesRef.current = routes;
+
+  // M7 — daftar tertutup -> tidak ada opsi aktif; opsi aktif digulir
+  // ke tampilan bila perlu (daftar max-height + overflow-y auto).
+  useEffect(() => {
+    if (!open) setActive(-1);
+  }, [open ]);
+  useEffect(() => {
+    if (active < 0) return;
+    document.getElementById(`routeSearch-option-${active}`)?.scrollIntoView?.({ block: "nearest" });
+  }, [active]);
 
   useEffect(() => {
     if (document.activeElement !== inputRef.current) setInput(selected ? routeDisplay(selected) : "");
@@ -51,6 +64,7 @@ export function RouteSearch({ routes, selected, onSelect, routesSource }: RouteS
     const r = searchRoutes(q, routesRef.current);
     setResults(r);
     setNote(r.length ? null : "Tidak ada rute yang cocok.");
+    setActive(-1);
     setOpen(true);
   };
 
@@ -95,11 +109,34 @@ export function RouteSearch({ routes, selected, onSelect, routesSource }: RouteS
           value={input}
           autoComplete="off"
           placeholder="Ketik kode atau nama rute, mis. 7B"
+          role="combobox"
+          aria-expanded={open}
+          aria-controls="routeSearch-listbox"
+          aria-activedescendant={open && active >= 0 ? `routeSearch-option-${active}` : undefined}
+          aria-autocomplete="list"
           onChange={(e) => handleChange(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
-              applyInput();
+              // M7 — Enter memilih opsi aktif (bila ada), bila tidak
+              // perilaku lama (pencocokan eksak / revert).
+              if (active >= 0 && results[active]) {
+                const r = results[active];
+                onSelect(r);
+                setOpen(false);
+                setNote(null);
+              } else {
+                applyInput();
+              }
+            } else if (e.key === "ArrowDown") {
+              e.preventDefault();
+              if (results.length > 0) {
+                if (!open) setOpen(true);
+                setActive((a) => Math.min(a + 1, results.length - 1));
+              }
+            } else if (e.key === "ArrowUp") {
+              e.preventDefault();
+              setActive((a) => Math.max(a - 1, -1));
             } else if (e.key === "Escape") {
               clearTimer();
               setOpen(false);
@@ -124,13 +161,17 @@ export function RouteSearch({ routes, selected, onSelect, routesSource }: RouteS
       {routesSource === "loading" && <div className="ref-note">Memuat daftar rute…</div>}
       {note && <div className="ref-note">{note}</div>}
       {open && (
-        <div className="ref-list" role="listbox">
+        <div className="ref-list" id="routeSearch-listbox" role="listbox">
           {results.length === 0 && <div className="ref-item ref-item-empty">Tidak ada rute yang cocok.</div>}
-          {results.map((r) => (
+          {results.map((r, i) => (
             <button
               key={r.id}
+              id={`routeSearch-option-${i}`}
               type="button"
-              className="ref-item"
+              role="option"
+              aria-selected={i === active}
+              className={`ref-item${i === active ? " ref-item-active" : ""}`}
+              onMouseEnter={() => setActive(i)}
               onMouseDown={(e) => {
                 e.preventDefault();
                 onSelect(r);
