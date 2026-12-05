@@ -1,8 +1,32 @@
-# Monitor Bus TJ — React (FE) + NestJS (BE) — v1.9.4
+# Monitor Bus TJ — React (FE) + NestJS (BE) — v1.9.5
 
 Port halaman tunggal `mqtt-live-7b-browser.html` (v13.26) menjadi aplikasi
 terpisah: frontend React + Vite + TypeScript, backend NestJS + TypeScript.
 **File HTML lama tidak diubah** — proyek ini hidup berdampingan dengannya.
+
+## v1.9.5 — tombol back HP di Detail Bus (5 Des 2026)
+
+- Tombol back HP (system back Android) di Detail Bus kini kembali ke
+  daftar (homepage 3 slide), bukan keluar aplikasi: buka Detail
+  mendorong satu entry history (`pushState` + `popstate` menutup
+  Detail, `frontend/src/lib/detailHistory.ts`). Tombol "‹ Kembali" di UI
+  dan tombol Mode developer dari Detail ikut konsisten (pop entri
+  supaya tidak basi — mekanisme B: state dibersihkan langsung, lalu
+  `history.go(-n)`). Sisi Android tidak diubah
+  (`MainActivity.onBackPressed()` sudah benar: `canGoBack()` →
+  `goBack()`).
+- Kartu halte di peta Detail mendapat entry history sendiri (Q1:
+  "Tutup kartu dulu"): back pertama menutup kartu, back kedua
+  menutup Detail. `pushState` dibungkus try/catch — bila WebView/
+  browser menolak (batasan `file://`), Detail/kartu tetap terbuka
+  normal (terdegradasi seperti sebelum v1.9.5).
+- Verifikasi: Vitest 243/243 (termasuk 7 test baru helper history),
+  tsc bersih; Playwright koridor 22/22, fallback peta 13/13,
+  halte-rute 27/27, keyboard 34/34, filter garis rute 11/11,
+  skenario back baru 18/18. Catatan: `history.length` tidak kembali
+  ke 1 setelah Detail ditutup lewat UI (entry tetap ada di arah
+  forward) — yang diverifikasi adalah back berikutnya no-op (tidak
+  ada popstate, daftar tetap tampil).
 
 ## v1.9.4 — konfigurasi TJ dari env var (5 Des 2026)
 
