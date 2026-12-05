@@ -242,4 +242,57 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     expect(screen.getByText("BMP-240418")).toBeInTheDocument();
     unmount();
   });
+
+  it("v1.9.2 (M15, #13) — Detail Bus punya footer: toggle tema dari detail, tetap terang setelah kembali; Mode developer kembali ke daftar dengan panel terbuka", async () => {
+    const { unmount } = render(<App />);
+    const connectMock = (mqtt as any).connect;
+    await vi.waitFor(() => expect(connectMock).toHaveBeenCalled());
+    const client = connectMock.mock.results[0].value;
+    onHandler(client, "connect")();
+    onHandler(client, "message")(
+      "/mobile_armada/0021-0020/BMP-240418",
+      Buffer.from(
+        JSON.stringify({
+          bus_body_no: "BMP-240418",
+          route_code: "7B",
+          snap_latitude: -6.249,
+          snap_longitude: 106.824,
+          prev_stops: "H00049P-Duren Tiga",
+          next_stops: "H00123P-Mampang Prapatan",
+          trip_headsign: "Kampung Rambutan via Koridor 13",
+          type: "angkutan_umum_integrasi",
+          eta_by_parent_stop_id: { H00123P: 4, B06782P: 6 },
+          stops: [
+            { parent_stop_id: "H00049P", eta: 1 },
+            { parent_stop_id: "H00123P", eta: 4 },
+            { parent_stop_id: "B06782P", eta: 6 },
+          ],
+          timestamp: Math.floor(Date.now() / 1000),
+        }),
+      ),
+    );
+    const openCard = async () => {
+      const bodyEl = await screen.findByText("BMP-240418", {}, { timeout: 5000 });
+      fireEvent.click(bodyEl.closest("article")!);
+      expect(await screen.findByRole("heading", { name: "Detail Bus" })).toBeInTheDocument();
+    };
+    await openCard();
+    // View detail punya satu h1 ("Detail Bus").
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    // Footer di detail: tombol tema + Mode developer terlihat.
+    fireEvent.click(screen.getByRole("button", { name: "Ganti ke mode terang" }));
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(screen.getByRole("button", { name: "Ganti ke mode gelap" })).toBeInTheDocument();
+    // Kembali ke daftar: tema tetap terang.
+    fireEvent.click(screen.getByRole("button", { name: "Kembali" }));
+    expect(screen.queryByRole("heading", { name: "Detail Bus" })).not.toBeInTheDocument();
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(screen.getByRole("button", { name: "Ganti ke mode gelap" })).toBeInTheDocument();
+    // Buka detail lagi, tekan Mode developer: kembali ke daftar + panel terbuka.
+    await openCard();
+    fireEvent.click(screen.getByRole("button", { name: "Mode developer" }));
+    expect(screen.queryByRole("heading", { name: "Detail Bus" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Mode developer — koneksi, token, dan log" })).toBeInTheDocument();
+    unmount();
+  });
 });

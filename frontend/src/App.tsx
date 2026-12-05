@@ -87,6 +87,39 @@ interface RoutePanel {
   info: string | null;
 }
 
+// v1.9.2 (M15, #13) — tombol footer bersama (toggle tema + Mode
+// developer), dipakai footer utama DAN footer view Detail Bus.
+// onDevClick berbeda per view: di daftar = toggleDevMode; di detail =
+// kembali ke daftar dengan panel terbuka (openDevFromDetail).
+function FooterActions({
+  theme,
+  devMode,
+  onToggleTheme,
+  onDevClick,
+}: {
+  theme: AppTheme;
+  devMode: boolean;
+  onToggleTheme: () => void;
+  onDevClick: () => void;
+}) {
+  return (
+    <div className="btn-row">
+      <button
+        type="button"
+        className="btn"
+        onClick={onToggleTheme}
+        aria-pressed={theme === "light"}
+        aria-label={theme === "dark" ? "Ganti ke mode terang" : "Ganti ke mode gelap"}
+      >
+        {theme === "dark" ? "☀ Mode terang" : "🌙 Mode gelap"}
+      </button>
+      <button type="button" className="btn" onClick={onDevClick} aria-pressed={devMode}>
+        Mode developer
+      </button>
+    </div>
+  );
+}
+
 export function App() {
   const [stopList, setStopList] = useState<SeedStop[]>(SEED_STOPS);
   const [refStop, setRefStop] = useState<StopRef>({ ...DEFAULT_REF_STOP });
@@ -1255,6 +1288,14 @@ export function App() {
     setSelectedBodyNo(null);
     setDetailSnapshot(null);
   }, []);
+  // v1.9.2 (M15, #13) — tombol Mode developer dari view Detail Bus:
+  // kembali ke daftar dengan panel terbuka. Bukan toggle: bila panel
+  // sudah aktif, ia tetap terbuka (bukan malah tertutup).
+  const openDevFromDetail = useCallback(() => {
+    setSelectedBodyNo(null);
+    setDetailSnapshot(null);
+    setDevMode(true);
+  }, []);
   // Kamus kode -> nama untuk daftar kedatangan detail: daftar halte
   // yang sama yang sudah dipakai aplikasi (seed + tambahan dari API).
   const stopNameOf = useCallback((code: string) => {
@@ -1390,6 +1431,17 @@ export function App() {
             theme={theme}
             onBack={closeDetail}
           />
+          {/* v1.9.2 (M15, #13) — footer di view Detail Bus: toggle tema
+              + Mode developer, supaya tema bisa diganti tanpa menekan
+              "Kembali". */}
+          <footer className="small">
+            <FooterActions
+              theme={theme}
+              devMode={devMode}
+              onToggleTheme={() => changeTheme(theme === "dark" ? "light" : "dark")}
+              onDevClick={openDevFromDetail}
+            />
+          </footer>
         </div>
       );
     }
@@ -2017,20 +2069,12 @@ export function App() {
             maksudku"): tombol ini yang dipindah, bukan panelnya
             saja. Panel Mode developer tetap muncul di bawah daftar
             bus saat tombol ini ditekan. */}
-        <div className="btn-row">
-          <button
-            type="button"
-            className="btn"
-            onClick={() => changeTheme(theme === "dark" ? "light" : "dark")}
-            aria-pressed={theme === "light"}
-            aria-label={theme === "dark" ? "Ganti ke mode terang" : "Ganti ke mode gelap"}
-          >
-            {theme === "dark" ? "☀ Mode terang" : "🌙 Mode gelap"}
-          </button>
-          <button type="button" className="btn" onClick={toggleDevMode} aria-pressed={devMode}>
-            Mode developer
-          </button>
-        </div>
+        <FooterActions
+          theme={theme}
+          devMode={devMode}
+          onToggleTheme={() => changeTheme(theme === "dark" ? "light" : "dark")}
+          onDevClick={toggleDevMode}
+        />
       </footer>
     </div>
   );
