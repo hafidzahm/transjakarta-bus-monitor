@@ -26,6 +26,10 @@ export interface BusDetailProps {
   stopName: UpcomingCtx["stopName"];
   stopListType: (code: string) => string | undefined;
   directions?: UpcomingCtx["directions"];
+  // v1.9.2 (M12, #12) — tripId + sumber keyakinan arah (dari App,
+  // hasil classifyBusDirection bus ini); null bila tidak ada.
+  dirTripId?: string | null;
+  dirConfidence?: string | null;
   lost?: boolean;
   theme: AppTheme;
   onBack: () => void;
@@ -52,7 +56,7 @@ function etaNode(etaMin: number | null, bus: BusRecord, now: number) {
   );
 }
 
-export function BusDetail({ bus, now, refStop, stopName, stopListType, directions, lost = false, theme, onBack }: BusDetailProps) {
+export function BusDetail({ bus, now, refStop, stopName, stopListType, directions, dirTripId = null, dirConfidence = null, lost = false, theme, onBack }: BusDetailProps) {
   const rc = routeColors(bus.route || "?", bus.routeColor, bus.routeTextColor);
   const typeText = formatBusType(bus.type);
   const headText = (bus.tripHead || "").trim().toUpperCase();
@@ -102,6 +106,13 @@ export function BusDetail({ bus, now, refStop, stopName, stopListType, direction
             </div>
           )}
         </div>
+      )}
+      {/* v1.9.2 (M12, #12) — provenans teknis arah yang tadinya di chip:
+          trip bus + dari mana arah itu ditentukan. */}
+      {(dirTripId || dirConfidence) && (
+        <p className="small bus-detail-trip">
+          {[dirTripId ? `Trip ${dirTripId}` : null, dirConfidence ? `Arah ${dirConfidence}` : null].filter(Boolean).join(" · ")}
+        </p>
       )}
       <BusDetailMap bus={bus} theme={theme} upcoming={upcoming} refCode={refStop.code} now={now} onShowInList={showStopInList} />
       <h3 className="bus-detail-section">Kedatangan Bus</h3>

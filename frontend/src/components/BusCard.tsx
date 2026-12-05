@@ -111,7 +111,10 @@ export function BusList({ rows, emptyState, refStop, now, stopListType, dirText,
         const next = b.nextStop;
         // v1.3.3 — tanpa detail rute, label fallback dari pesan live
         // tetap menampilkan trip_id live bila ada (bukan ditebak).
-        const dir = dirText?.(b) || (b.dir && b.dir.label ? (b.tripId ? `${b.dir.label} (${b.tripId})` : b.dir.label) : undefined);
+        // v1.9.2 (M12, #12) — chip arah hanya tujuan; tripId pindah ke
+        // Detail Bus (bila dirText null = tanpa detail rute, label pesan
+        // live dipakai apa adanya, tanpa tripId).
+        const dir = dirText?.(b) || (b.dir && b.dir.label ? b.dir.label : undefined);
         const src = etaSrc(b, refStop, now, routeMode);
         return (
           <article
