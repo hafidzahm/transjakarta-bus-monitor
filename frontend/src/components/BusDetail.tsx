@@ -78,7 +78,10 @@ export function BusDetail({ bus, now, refStop, stopName, stopListType, direction
         <button type="button" className="btn bus-detail-back" aria-label="Kembali" onClick={onBack}>
           ‹
         </button>
-        <h2 className="bus-detail-title">Detail Bus</h2>
+        {/* v1.9.2 (M15, #13) — view detail kini punya h1 sendiri
+            (sebelumnya hanya h2, dan main return punya h1-nya sendiri);
+            tampilan tidak berubah (judul distil .bus-detail-title). */}
+        <h1 className="bus-detail-title">Detail Bus</h1>
       </div>
       {lost && (
         <p className="small bus-detail-lost">
