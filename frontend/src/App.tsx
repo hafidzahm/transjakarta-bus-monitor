@@ -1574,7 +1574,7 @@ export function App() {
             <button
               type="button"
               className="conn-dot"
-              style={{ backgroundColor: connected ? "#22c55e" : "#eab308" }}
+              style={{ backgroundColor: connected ? "var(--color-live)" : "var(--color-stale)" }}
               aria-expanded={connInfoOpen}
               aria-label={connInfoOpen ? "Sembunyikan info koneksi" : "Tampilkan info koneksi"}
               title={connected ? "Tersambung live" : "Tidak tersambung"}
