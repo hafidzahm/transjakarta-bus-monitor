@@ -1,8 +1,26 @@
-# Monitor Bus TJ — React (FE) + NestJS (BE) — v1.9.5
+# Monitor Bus TJ — React (FE) + NestJS (BE) — v1.9.6
 
 Port halaman tunggal `mqtt-live-7b-browser.html` (v13.26) menjadi aplikasi
 terpisah: frontend React + Vite + TypeScript, backend NestJS + TypeScript.
 **File HTML lama tidak diubah** — proyek ini hidup berdampingan dengannya.
+
+## v1.9.6 — perapihan: hapus teks & tombol yang dicoret (5 Des 2026)
+
+- Hapus semua yang dicoret hijau di 3 screenshot Abdul: baris "Trip
+  {tripId} · Arah {sumber}" di Detail Bus (`BusDetail.tsx`); caption
+  garis rute varian polyline di peta Detail (`BusDetailMap.tsx` —
+  caption fallback yang jujur dipertahankan: garis lurus / rute tidak
+  tersedia / arah tidak dapat dipastikan); baris jumlah "X bus · Y halte
+  di peta", legenda peta, dan teks atribusi basemap di `LiveMap`
+  (atribusi OSM tetap tersedia lewat kontrol "i" MapLibre); dua baris
+  footer ("Data live..." + "Versi aplikasi...").
+- Tombol Mode developer DIBIARKAN (jawaban Q1 Abdul: "biarin dulu aja")
+  — fitur Mode developer tidak disentuh. Baris versi di footer ikut
+  terhapus, jadi versi aplikasi kini hanya di package.json /
+  AndroidManifest / README (bukan lagi di tampilan footer).
+- Verifikasi: Vitest 243/243, tsc bersih; Playwright koridor 22/22,
+  fallback peta 13/13, halte-rute 27/27, keyboard 34/34,
+  filter garis rute 11/11, skenario back Detail 18/18.
 
 ## v1.9.5 — tombol back HP di Detail Bus (5 Des 2026)
 
