@@ -96,4 +96,50 @@ describe("RefSearch debounce 1 detik", () => {
       vi.useRealTimers();
     }
   });
+
+  it("M7 — ArrowDown menelusuri hasil (aria-selected + aria-activedescendant), Enter memilih opsi aktif", () => {
+    vi.useFakeTimers();
+    try {
+      const { onSelect } = setup();
+      const input = screen.getByLabelText("Halte") as HTMLInputElement;
+      fireEvent.change(input, { target: { value: "patra" } });
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      const options = screen.getAllByRole("option");
+      expect(options.length).toBeGreaterThan(1);
+      expect(options[0].getAttribute("aria-selected")).toBe("false");
+      fireEvent.keyDown(input, { key: "ArrowDown" });
+      expect(options[0].getAttribute("aria-selected")).toBe("true");
+      expect(input.getAttribute("aria-activedescendant")).toBe(options[0].id);
+      fireEvent.keyDown(input, { key: "ArrowDown" });
+      expect(options[1].getAttribute("aria-selected")).toBe("true");
+      expect(options[0].getAttribute("aria-selected")).toBe("false");
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(onSelect).toHaveBeenCalledTimes(1);
+      expect(onSelect.mock.calls[0][0].code).toBe(options[1].textContent?.split(" — ")[0]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("M7 — ArrowUp dari opsi pertama kembali ke tanpa opsi aktif", () => {
+    vi.useFakeTimers();
+    try {
+      setup();
+      const input = screen.getByLabelText("Halte") as HTMLInputElement;
+      fireEvent.change(input, { target: { value: "patra" } });
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      const options = screen.getAllByRole("option");
+      fireEvent.keyDown(input, { key: "ArrowDown" });
+      expect(options[0].getAttribute("aria-selected")).toBe("true");
+      fireEvent.keyDown(input, { key: "ArrowUp" });
+      expect(options[0].getAttribute("aria-selected")).toBe("false");
+      expect(input.getAttribute("aria-activedescendant")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

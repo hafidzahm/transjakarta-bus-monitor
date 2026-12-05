@@ -199,6 +199,9 @@ body {
   font-size: var(--font-size-sm);
 }
 .ref-item:hover { background: var(--color-surface-hover); }
+/* M7 — opsi aktif (navigasi keyboard ArrowUp/Down): sama dengan hover,
+   supaya yang dilihat mouse dan yang diumumkan pembaca layar cocok. */
+.ref-item-active { background: var(--color-surface-hover); }
 .ref-item-empty { padding: 10px 12px; color: var(--color-neutral-700); }
 .ref-label { font-weight: 600; margin: var(--space-sm) 0 0; }
 

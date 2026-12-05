@@ -24,7 +24,8 @@ describe("CorridorPicker", () => {
     const { input, onSelect } = setup();
     fireEvent.change(input, { target: { value: "galunggung" } });
     expect(screen.getByRole("listbox")).toBeTruthy();
-    const items = screen.getAllByRole("button", { name: /Galunggung/ });
+    // M7 — item hasil kini role="option" (bukan lagi button).
+    const items = screen.getAllByRole("option", { name: /Galunggung/ });
     expect(items).toHaveLength(2);
     fireEvent.mouseDown(items[1]);
     expect(onSelect).toHaveBeenCalledWith("6");
@@ -34,6 +35,19 @@ describe("CorridorPicker", () => {
     fireEvent.change(input, { target: { value: "6" } });
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onSelect).toHaveBeenCalledWith("6");
+  });
+  it("M7 — ArrowDown + Enter memilih opsi aktif (bukan pencocokan eksak)", () => {
+    const { input, onSelect } = setup();
+    fireEvent.change(input, { target: { value: "galunggung" } });
+    const options = screen.getAllByRole("option");
+    expect(options).toHaveLength(2);
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(options[0].getAttribute("aria-selected")).toBe("true");
+    expect(input.getAttribute("aria-activedescendant")).toBe(options[0].id);
+    fireEvent.keyDown(input, { key: "Enter" });
+    // Opsi aktif pertama = koridor 4 (Pulo Gadung - Galunggung),
+    // padahal input "galunggung" bukan nomor koridor.
+    expect(onSelect).toHaveBeenCalledWith("4");
   });
   it("ketik 'zzz' -> catatan tidak ada koridor yang cocok", () => {
     const { input } = setup();
