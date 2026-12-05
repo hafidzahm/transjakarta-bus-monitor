@@ -17,8 +17,9 @@
 //   masih ada di daftar mendatang.
 // - MapLibre dimuat dinamis (seperti mqtt.js di App) + cek WebGL
 //   dulu supaya lingkungan tanpa WebGL (mis. jsdom) tidak crash.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
+import { detailStateOf, goBackEntries, pushHistoryState, replaceHistoryState } from "../lib/detailHistory";
 import type { BusRecord } from "../lib/bus";
 import { contrastRatio, fgForBg, hexToCss } from "../lib/bus";
 import { stopCardInfo, type StopCardInfo, type UpcomingStop } from "../lib/busDetail";
@@ -128,9 +129,13 @@ export interface BusDetailMapProps {
   now: number;
   // Bila ada: tombol "Lihat di daftar kedatangan" di kartu.
   onShowInList?: (code: string) => void;
+  // v1.9.5 (#21) — bila ada: kartu halte memberi tahu pemilik apakah
+  // entry history-nya ada (untuk hitung jumlah entri yang di-pop
+  // saat Detail ditutup lewat UI).
+  onStopCardHistoryChange?: (hasEntry: boolean) => void;
 }
 
-export function BusDetailMap({ bus, theme, upcoming, refCode, now, onShowInList }: BusDetailMapProps) {
+export function BusDetailMap({ bus, theme, upcoming, refCode, now, onShowInList, onStopCardHistoryChange }: BusDetailMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const markerRef = useRef<{ setLngLat: (c: [number, number]) => void; remove: () => void } | null>(null);
@@ -194,6 +199,57 @@ export function BusDetailMap({ bus, theme, upcoming, refCode, now, onShowInList 
   // arah, karena kode bisa muncul 2x di rute loop).
   const [selStop, setSelStop] = useState<{ code: string; index: number } | null>(null);
 
+  // v1.9.5 (#21) — entry history untuk kartu halte (Opsi A, Q1):
+  // buka kartu -> pushState { tjDetail, tjStopCard }; back pertama
+  // menutup kartu, back kedua menutup Detail (entry Detail di bawahnya).
+  // tjDetail = bodyNo bus yang sama seperti entry Detail di App.
+  const stopCardEntryRef = useRef(false);
+  const selStopRef = useRef<{ code: string; index: number } | null>(null);
+  const closeStopCard = useCallback(
+    (fromPopstate: boolean) => {
+      const hadEntry = stopCardEntryRef.current;
+      stopCardEntryRef.current = false;
+      selStopRef.current = null;
+      setSelStop(null);
+      onStopCardHistoryChange?.(false);
+      // Jalur UI/Esc/otomatis: pop entri kartu supaya tidak basi.
+      // Jalur popstate: entry sudah di-pop, jangan panggil back lagi.
+      if (!fromPopstate && hadEntry) goBackEntries(1);
+    },
+    [onStopCardHistoryChange],
+  );
+  const openStopCard = useCallback(
+    (sel: { code: string; index: number }) => {
+      const bodyNo = bus.bodyNo || bus.id;
+      selStopRef.current = sel;
+      setSelStop(sel);
+      // Satu entry per kartu (replace bila pindah kartu selagi terbuka).
+      if (stopCardEntryRef.current) replaceHistoryState({ tjDetail: bodyNo, tjStopCard: sel });
+      else stopCardEntryRef.current = pushHistoryState({ tjDetail: bodyNo, tjStopCard: sel });
+      onStopCardHistoryChange?.(stopCardEntryRef.current);
+    },
+    [bus.bodyNo, bus.id, onStopCardHistoryChange],
+  );
+  // v1.9.5 (#21) — back HP saat kartu halte terbuka: popstate menutup
+  // kartu (bukan Detail). State baru masih entry kartu yang sama
+  // (forward) -> abaikan; kartu sudah tertutup -> abaikan.
+  useEffect(() => {
+    const h = (e: PopStateEvent) => {
+      const cur = selStopRef.current;
+      if (!cur) return;
+      const st = detailStateOf(e.state);
+      if (
+        st?.tjStopCard &&
+        st.tjStopCard.code.toUpperCase() === cur.code.toUpperCase() &&
+        st.tjStopCard.index === cur.index
+      )
+        return;
+      closeStopCard(true);
+    };
+    window.addEventListener("popstate", h);
+    return () => window.removeEventListener("popstate", h);
+  }, [closeStopCard]);
+
   // Ambil detail rute bus ini sekali saat dibuka (sumber garis rute).
   useEffect(() => {
     let alive = true;
@@ -252,19 +308,19 @@ export function BusDetailMap({ bus, theme, upcoming, refCode, now, onShowInList 
   // v1.7.0 — Esc menutup kartu (sama seperti kartu halte peta utama).
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setSelStop(null);
+      if (e.key === "Escape") closeStopCard(false);
     };
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
-  }, []);
+  }, [closeStopCard]);
 
   // v1.7.0 — ganti bus/arah: bila halte terpilih tidak ada lagi di
   // arah saat ini (kode di indeks itu berubah), tutup kartu.
   useEffect(() => {
     if (!selStop) return;
     const cur = chosen?.direction?.stops[selStop.index];
-    if (!cur || cur.code.toUpperCase() !== selStop.code.toUpperCase()) setSelStop(null);
-  }, [selStop, chosen]);
+    if (!cur || cur.code.toUpperCase() !== selStop.code.toUpperCase()) closeStopCard(false);
+  }, [selStop, chosen, closeStopCard]);
 
   // Init peta sekali (setelah detail rute selesai dimuat, apapun hasilnya).
   useEffect(() => {
@@ -307,7 +363,7 @@ export function BusDetailMap({ bus, theme, upcoming, refCode, now, onShowInList 
           const props = e.features?.[0]?.properties;
           const code = props?.code !== undefined && props.code !== null ? String(props.code) : "";
           const index = props?.index !== undefined ? Number(props.index) : NaN;
-          if (code && !isNaN(index)) setSelStop({ code, index });
+          if (code && !isNaN(index)) openStopCard({ code, index });
         });
         m.on("mouseenter", "detail-stops-hit", () => {
           m.getCanvas().style.cursor = "pointer";
@@ -651,14 +707,14 @@ export function BusDetailMap({ bus, theme, upcoming, refCode, now, onShowInList 
               info={cardInfo}
               bus={bus}
               now={now}
-              onClose={() => setSelStop(null)}
+              onClose={() => closeStopCard(false)}
               // v1.7.0 — tombol "Lihat di daftar" juga MENUTUP kartu
               // (D2: tutup kartu + scroll ke baris); sebelumnya hanya
               // scroll/flash yang jalan dan kartu tetap terbuka.
               onShowInList={
                 onShowInList
                   ? (code) => {
-                      setSelStop(null);
+                      closeStopCard(false);
                       onShowInList(code);
                     }
                   : undefined
