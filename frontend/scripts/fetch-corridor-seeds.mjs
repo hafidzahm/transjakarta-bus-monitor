@@ -22,15 +22,21 @@
 //   untuk 4 halte temporer koridor 4). Seed lama: type tidak diubah.
 // - Entri baru diurutkan per koridor kemunculan pertama (1 → 13).
 //
-// Pemakaian:
+// Pemakaian (TJ_API + TJ_DEVICE_ID harus ada di environment — isi dari
+// frontend/.env, mis. `set -a; source .env; set +a` sebelum menjalankan):
 //   npm run seeds:corridors                 # tarik live dari API
 //   npm run seeds:corridors -- --from-dir <dir>  # pakai route-*.json lokal
 //   npm run seeds:corridors -- --dry-run    # hanya tampilkan ringkasan
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const TJ_API = "https://tijeapi.transjakarta.co.id";
-const DEVICE_ID = "browser-muse";
+// Konfigurasi TJ dibaca dari env var — tidak ada lagi nilai hardcode di sini.
+const TJ_API = process.env.TJ_API?.trim();
+const DEVICE_ID = process.env.TJ_DEVICE_ID?.trim();
+if (!TJ_API || !DEVICE_ID) {
+  console.error("Env var TJ_API dan TJ_DEVICE_ID belum di-set — isi dari frontend/.env (lihat .env.example) lalu export sebelum menjalankan.");
+  process.exit(1);
+}
 const SEEDS_PATH = new URL("../src/data/seeds.ts", import.meta.url);
 
 // Koreksi v1.7.0: "6B" di Kuningan berasal dari array routes API yang

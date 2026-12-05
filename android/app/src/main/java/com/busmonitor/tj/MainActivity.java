@@ -19,7 +19,7 @@ import android.webkit.WebViewClient;
  * ada kredensial yang disimpan. Token guest TJ hanya hidup di memori
  * JavaScript selama app berjalan, sama seperti halaman HTML lama.
  *
- * Catatan jaringan (jujur): WebSocket MQTT ke wss://mqtt.tj.co.id:8084
+ * Catatan jaringan (jujur): WebSocket MQTT ke broker Transjakarta
  * tunduk pada jaringan HP yang sama seperti di Chrome — bila operator
  * seluler memblokir port 8084, live gagal di APK maupun di browser, dan
  * solusinya WiFi/VPN, bukan trik di app ini.
