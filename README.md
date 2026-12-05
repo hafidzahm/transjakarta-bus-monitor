@@ -126,7 +126,7 @@ terpisah: frontend React + Vite + TypeScript, backend NestJS + TypeScript.
   putus ("Tidak ada koneksi"); di WiFi keduanya normal. Penyebab:
   jaringan selulernya tampak memblokir host/port itu (broker MQTT
   hanya di port 8084 — tidak ada endpoint 443; config TJ hanya
-  mengiklankan `***REMOVED***`). Peta kini berantai
+  mengiklankan satu URL broker). Peta kini berantai
   otomatis per tema (modul murni `lib/mapStyle.ts`): OpenFreeMap →
   CARTO basemaps (host lain, dark-matter/positron, keduanya HTTP 200)
   → gaya lokal minimal inline (tanpa fetch — peta tetap terbuka
@@ -333,8 +333,8 @@ cd frontend && npm run build && npm run preview
   dedup `bus_body_no`, merge pesan parsial (pesan tanpa field tidak
   menghapus nilai lama; map ETA baru mengganti map lama), cap 200,
   bus sudah-lewat langsung gugur, urutan ETA menaik lalu jarak.
-- Koneksi: mqtt.js tanpa clientId (acak `mqttjs_`) tanpa auth ke
-  `***REMOVED***`; reconnect manual backoff 1/2/5/10/30
+- Koneksi: mqtt.js tanpa clientId (acak `mqttjs_`) tanpa auth ke broker
+  Transjakarta (URL dari config, fallback `VITE_BROKER_FALLBACK`); reconnect manual backoff 1/2/5/10/30
   detik; penolakan broker (rc=5) berhenti setelah 3x; banner "Tidak ada
   koneksi" bila percobaan sudah dilakukan (I.5); render throttle 3 detik.
 - Topik dinamis via BE: `change_trip` radius 5 + `rute_code` bila rute
