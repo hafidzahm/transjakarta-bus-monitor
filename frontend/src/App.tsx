@@ -27,7 +27,6 @@ import { DIRECT_MODE, api, stopsFromResponse } from "./lib/api";
 import {
   classifyBusDirection,
   confidenceLabel,
-  directionLabelForBus,
   parseRouteDetail,
   type RouteDetail,
   type RouteDirection,
@@ -1205,7 +1204,10 @@ export function App() {
   }, [geoChipList, filterGeo]);
 
   // Label arah untuk kartu/tabel bila rute bus = rute detail yang dimuat:
-  // "Inbound • Ragunan via Semanggi (6B-R07) — dari urutan halte rute".
+  // v1.9.2 (M12, #12) — chip hanya TUJUAN (headsign), mis. "Kampung
+  // Rambutan". tripId + sumber keyakinan pindah ke Detail Bus.
+  // Disetujui Abdul lewat Q3; format lama "Inbound • … (trip) — dari …"
+  // (v1.2.7) diubah atas persetujuan eksplisit ini — dicatat di PR.
   // Bila tidak ada detail (atau klasifikasi gagal), kembalikan null dan
   // kartu/tabel memakai label lama dari pesan live.
   const dirText = useCallback(
@@ -1219,12 +1221,12 @@ export function App() {
         if (!detail || b.route !== detail.id) return null;
         const c = classifyBusDirection(b, detail);
         if (!c.direction) return null;
-        return `${directionLabelForBus(c.direction, b.tripId)} — ${confidenceLabel(c.confidence)}`;
+        return c.direction.headsign;
       }
       if (!routeDetail || b.route !== routeDetail.id) return null;
       const c = classifyBusDirection(b, routeDetail);
       if (!c.direction) return null;
-      return `${directionLabelForBus(c.direction, b.tripId)} — ${confidenceLabel(c.confidence)}`;
+      return c.direction.headsign;
     },
     [routeDetail, isRouteMode, isCorridorMode, selectedRouteDetail, selectedCorridorDetail],
   );
@@ -1360,6 +1362,19 @@ export function App() {
       pushDirs(routeDetailsById[detailBus.route]);
       pushDirs(routeDetail);
       pushDirs(selectedRouteDetail);
+      // v1.9.2 (M12, #12) — tripId + sumber keyakinan pindah ke Detail
+      // Bus: klasifikasi arah bus ini dari detail rute yang sama dengan
+      // yang dipakai dirText (routeDetailsById didahulukan — selalu ada
+      // bila rute patokan sudah dimuat di latar). Bila klasifikasi gagal,
+      // hanya tripId live yang diteruskan (sumber keyakinan null).
+      const detailForBus =
+        routeDetailsById[detailBus.route] ||
+        (routeDetail?.id === detailBus.route ? routeDetail : null) ||
+        (selectedRouteDetail?.id === detailBus.route ? selectedRouteDetail : null) ||
+        (selectedCorridorDetail?.id === detailBus.route ? selectedCorridorDetail : null);
+      const detailDir = detailForBus ? classifyBusDirection(detailBus, detailForBus) : null;
+      const detailTripId = detailBus.tripId || detailDir?.direction?.tripId || null;
+      const detailConfidence = detailDir && detailDir.direction ? confidenceLabel(detailDir.confidence) : null;
       return (
         <div className="app" data-theme={theme}>
           <BusDetail
@@ -1369,6 +1384,8 @@ export function App() {
             stopName={stopNameOf}
             stopListType={stopListType}
             directions={dirsForBus}
+            dirTripId={detailTripId}
+            dirConfidence={detailConfidence}
             lost={!liveBus}
             theme={theme}
             onBack={closeDetail}
