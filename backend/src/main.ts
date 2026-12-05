@@ -1,3 +1,9 @@
+// Muat backend/.env ke process.env SEBELUM AppModule diimpor —
+// tj.constants.ts membaca process.env saat diimpor, jadi .env harus sudah
+// termuat di sini. ConfigModule saja tidak cukup: ia memuat .env setelah
+// impor selesai (dan forRoot di @nestjs/config v12 bersifat async).
+// Harus jadi impor pertama di file ini (side-effect import dievaluasi urut).
+import "dotenv/config";
 import { NestFactory } from "@nestjs/core";
 import { AppModule } from "./app.module";
 
