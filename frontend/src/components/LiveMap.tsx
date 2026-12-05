@@ -53,7 +53,7 @@ import { Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl } from "map
 import workerCode from "maplibre-gl/dist/maplibre-gl-worker.mjs?raw";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { SeedStop } from "../data/seeds";
-import { ageLabel, etaCell, type BusRecord, type StopRef } from "../lib/bus";
+import { ageLabel, contrastRatio, etaCell, fgForBg, hexToCss, type BusRecord, type StopRef } from "../lib/bus";
 import { candidateStyleValue, isStyleFetchError, styleAttribution, styleCandidates, type AppTheme } from "../lib/mapStyle";
 import { countStopsWithoutCoords, nearestBusesForStop, stopsToGeoJSON } from "../lib/mapData";
 import { circlePolygon, type MapBounds, type MapViewportReport } from "../lib/mapViewport";
@@ -531,8 +531,13 @@ export function LiveMap({
         marker.setLngLat([b.lon, b.lat]);
       }
       const el = marker.getElement();
-      const bg = b.routeColor ? "#" + String(b.routeColor).replace("#", "") : "#2f7de1";
-      const fg = b.routeTextColor ? "#" + String(b.routeTextColor).replace("#", "") : "#ffffff";
+      // C1 — fg marker lewat helper kontras (cermin BusDetailMap, Job 1.2):
+      // teks dari pesan live hanya dipakai bila lolos ≥4,5:1, bila tidak
+      // dihitung ulang dari bg; fallback bg #1d5cb8 (putih 6,41:1)
+      // menggantikan #2f7de1 (putih 4,08:1).
+      const bg = b.routeColor ? "#" + String(b.routeColor).replace("#", "") : "#1d5cb8";
+      const textRaw = b.routeTextColor ? hexToCss(b.routeTextColor) : "";
+      const fg = textRaw && contrastRatio(textRaw, bg) >= 4.5 ? textRaw : fgForBg(bg);
       el.style.background = bg;
       el.style.color = fg;
       el.innerHTML = `<span class="bus-map-marker-arrow" style="transform: rotate(${b.bearing ?? 0}deg)">▲</span><span>${b.route || "?"}</span>`;
