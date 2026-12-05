@@ -47,6 +47,9 @@ export function RefSearch({ stopList, refStop, onSelect, onLookupCode, onServerS
   const [results, setResults] = useState<SeedStop[]>([]);
   const [total, setTotal] = useState(0);
   const [note, setNote] = useState<string | null>(null);
+  // M7 — opsi aktif untuk navigasi keyboard (ArrowUp/Down + Enter).
+  // -1 = tidak ada opsi aktif.
+  const [active, setActive] = useState(-1);
   const timerRef = useRef<number | null>(null);
   const hideRef = useRef<number | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -54,6 +57,16 @@ export function RefSearch({ stopList, refStop, onSelect, onLookupCode, onServerS
   latestInput.current = input;
   const stopListRef = useRef(stopList);
   stopListRef.current = stopList;
+
+  // M7 — daftar tertutup -> tidak ada opsi aktif; opsi aktif digulir
+  // ke tampilan bila perlu (daftar max-height + overflow-y auto).
+  useEffect(() => {
+    if (!open) setActive(-1);
+  }, [open ]);
+  useEffect(() => {
+    if (active < 0) return;
+    document.getElementById(`refSearch-option-${active}`)?.scrollIntoView?.({ block: "nearest" });
+  }, [active]);
 
   // Bila patokan berubah dari luar dan input tidak fokus, tampilkan patokan baru.
   useEffect(() => {
@@ -80,6 +93,7 @@ export function RefSearch({ stopList, refStop, onSelect, onLookupCode, onServerS
     setResults(r);
     setTotal(t);
     setNote(t > 200 ? `Menampilkan 200 dari ${t} halte` : null);
+    setActive(-1);
     setOpen(true);
   };
 
@@ -154,11 +168,34 @@ export function RefSearch({ stopList, refStop, onSelect, onLookupCode, onServerS
           type="text"
           value={input}
           autoComplete="off"
+          role="combobox"
+          aria-expanded={open}
+          aria-controls="refSearch-listbox"
+          aria-activedescendant={open && active >= 0 ? `refSearch-option-${active}` : undefined}
+          aria-autocomplete="list"
           onChange={(e) => handleChange(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
-              void applyInput();
+              // M7 — Enter memilih opsi aktif (bila ada), bila tidak
+              // perilaku lama (pencocokan eksak / lookup / revert).
+              if (active >= 0 && results[active]) {
+                const s = results[active];
+                onSelect(s);
+                setOpen(false);
+                setNote(null);
+              } else {
+                void applyInput();
+              }
+            } else if (e.key === "ArrowDown") {
+              e.preventDefault();
+              if (results.length > 0) {
+                if (!open) setOpen(true);
+                setActive((a) => Math.min(a + 1, results.length - 1));
+              }
+            } else if (e.key === "ArrowUp") {
+              e.preventDefault();
+              setActive((a) => Math.max(a - 1, -1));
             } else if (e.key === "Escape") {
               clearTimer();
               setOpen(false);
@@ -189,13 +226,17 @@ export function RefSearch({ stopList, refStop, onSelect, onLookupCode, onServerS
       </div>
       {note && <div className="ref-note">{note}</div>}
       {open && (
-        <div className="ref-list" role="listbox">
+        <div className="ref-list" id="refSearch-listbox" role="listbox">
           {results.length === 0 && <div className="ref-item ref-item-empty">Tidak ada halte yang cocok.</div>}
-          {results.map((s) => (
+          {results.map((s, i) => (
             <button
               key={s.code}
+              id={`refSearch-option-${i}`}
               type="button"
-              className="ref-item"
+              role="option"
+              aria-selected={i === active}
+              className={`ref-item${i === active ? " ref-item-active" : ""}`}
+              onMouseEnter={() => setActive(i)}
               onMouseDown={(e) => {
                 e.preventDefault();
                 onSelect(s);

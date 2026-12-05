@@ -17,10 +17,23 @@ export function CorridorPicker({ selected, onSelect }: CorridorPickerProps) {
   const [input, setInput] = useState(selected ? corridorDisplay(CORRIDORS.find((c) => c.id === selected)!) : "");
   const [open, setOpen] = useState(false);
   const [results, setResults] = useState<Corridor[]>([]);
+  // M7 — opsi aktif untuk navigasi keyboard (ArrowUp/Down + Enter).
+  // -1 = tidak ada opsi aktif.
+  const [active, setActive] = useState(-1);
   const inputRef = useRef<HTMLInputElement>(null);
   const hideRef = useRef<number | null>(null);
   const latestInput = useRef(input);
   latestInput.current = input;
+
+  // M7 — daftar tertutup -> tidak ada opsi aktif; opsi aktif digulir
+  // ke tampilan bila perlu (daftar max-height + overflow-y auto).
+  useEffect(() => {
+    if (!open) setActive(-1);
+  }, [open ]);
+  useEffect(() => {
+    if (active < 0) return;
+    document.getElementById(`corridorSearch-option-${active}`)?.scrollIntoView?.({ block: "nearest" });
+  }, [active]);
 
   useEffect(() => {
     if (document.activeElement !== inputRef.current) {
@@ -38,6 +51,7 @@ export function CorridorPicker({ selected, onSelect }: CorridorPickerProps) {
   const runSearch = (q: string) => {
     const r = searchCorridors(q);
     setResults(r);
+    setActive(-1);
     setOpen(true);
   };
 
@@ -83,11 +97,34 @@ export function CorridorPicker({ selected, onSelect }: CorridorPickerProps) {
             value={input}
             autoComplete="off"
             placeholder="Ketik nomor atau nama koridor…"
+            role="combobox"
+            aria-expanded={open}
+            aria-controls="corridorSearch-listbox"
+            aria-activedescendant={open && active >= 0 ? `corridorSearch-option-${active}` : undefined}
+            aria-autocomplete="list"
             onChange={(e) => handleChange(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();
-                applyInput();
+                // M7 — Enter memilih opsi aktif (bila ada), bila tidak
+                // perilaku lama (cocok persis / satu-satunya hasil / revert).
+                if (active >= 0 && results[active]) {
+                  const c = results[active];
+                  onSelect(c.id);
+                  setInput(corridorDisplay(c));
+                  setOpen(false);
+                } else {
+                  applyInput();
+                }
+              } else if (e.key === "ArrowDown") {
+                e.preventDefault();
+                if (results.length > 0) {
+                  if (!open) setOpen(true);
+                  setActive((a) => Math.min(a + 1, results.length - 1));
+                }
+              } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                setActive((a) => Math.max(a - 1, -1));
               } else if (e.key === "Escape") {
                 setOpen(false);
                 revert();
@@ -106,13 +143,17 @@ export function CorridorPicker({ selected, onSelect }: CorridorPickerProps) {
           />
         </div>
         {open && (
-          <div className="ref-list" role="listbox">
+          <div className="ref-list" id="corridorSearch-listbox" role="listbox">
             {results.length === 0 && <div className="ref-item ref-item-empty">Tidak ada koridor yang cocok.</div>}
-            {results.map((c) => (
+            {results.map((c, i) => (
               <button
                 key={c.id}
+                id={`corridorSearch-option-${i}`}
                 type="button"
-                className="ref-item"
+                role="option"
+                aria-selected={i === active}
+                className={`ref-item${i === active ? " ref-item-active" : ""}`}
+                onMouseEnter={() => setActive(i)}
                 onMouseDown={(e) => {
                   e.preventDefault();
                   onSelect(c.id);
