@@ -216,4 +216,43 @@ describe("halteMapStops / halteMapLines (issue #3 — peta Halte opsi B)", () =>
     const noColor = detail({ id: "6" });
     expect(halteMapLines(mampang, { "6": noColor }).colors).toEqual(["#1BAC47", "#1BAC47"]);
   });
+  it("filter rute: hanya halte + garis rute itu (Gelombang 3, #15)", () => {
+    // Rute 6: patokan + Kuningan + Galunggung; tanpa Kampung Rambutan (7B).
+    expect(halteMapStops(mampang, { "6": d6, "7B": d7b }, seedList, "6").map((s) => s.code)).toEqual([
+      "H00123P",
+      "H00043P",
+      "H00283P",
+    ]);
+    // Rute 7B: patokan + Kampung Rambutan; tanpa halte rute 6.
+    expect(halteMapStops(mampang, { "6": d6, "7B": d7b }, seedList, "7B").map((s) => s.code)).toEqual([
+      "H00123P",
+      "H00999P",
+    ]);
+    // Garis 6: 2 arah hijau; garis 7B: 1 arah cokelat.
+    expect(halteMapLines(mampang, { "6": d6, "7B": d7b }, "6")).toEqual({
+      lines: halteMapLines(mampang, { "6": d6 }).lines,
+      colors: ["#1BAC47", "#1BAC47"],
+    });
+    expect(halteMapLines(mampang, { "6": d6, "7B": d7b }, "7B")).toEqual({
+      lines: halteMapLines(mampang, { "7B": d7b }).lines,
+      colors: ["#916131"],
+    });
+  });
+  it("filter 'ALL'/kosong/tidak dikenal -> semua rute seperti tanpa filter", () => {
+    const all = halteMapStops(mampang, { "6": d6, "7B": d7b }, seedList);
+    for (const f of ["ALL", "", "9", undefined]) {
+      expect(halteMapStops(mampang, { "6": d6, "7B": d7b }, seedList, f).map((s) => s.code)).toEqual(
+        all.map((s) => s.code),
+      );
+      expect(halteMapLines(mampang, { "6": d6, "7B": d7b }, f)).toEqual(
+        halteMapLines(mampang, { "6": d6, "7B": d7b }),
+      );
+    }
+  });
+  it("filter rute yang detailnya belum ada -> hanya patokan (progresif, tanpa karangan)", () => {
+    expect(halteMapStops(mampang, { "6": d6 }, seedList, "7B").map((s) => s.code)).toEqual([
+      "H00123P",
+    ]);
+    expect(halteMapLines(mampang, { "6": d6 }, "7B")).toEqual({ lines: [], colors: [] });
+  });
 });

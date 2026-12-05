@@ -124,10 +124,15 @@ export function routeLineFeatures(
 // App). Patokan sendiri selalu pertama (sudah termasuk di union bila
 // ada di salah satu rutenya, tapi dipastikan di sini). Rute yang
 // detailnya belum ada/gagal -> dilewati (tanpa data karangan).
+// Gelombang 3 (issue #15): bila filterRoute diisi (bukan "ALL"),
+// hanya rute itu yang dihitung — garis + halte ikut chip filter rute.
+// filterRoute yang bukan rute patokan -> diperlakukan sebagai "ALL"
+// (jangan tampilkan peta kosong karena state basi).
 export function halteMapStops(
   refStop: SeedStop,
   details: Record<string, RouteDetail>,
   stopList: SeedStop[],
+  filterRoute?: string,
 ): SeedStop[] {
   const seedByCode = new Map(stopList.map((s) => [s.code, s]));
   const out: SeedStop[] = [];
@@ -139,7 +144,7 @@ export function halteMapStops(
     out.push(seed && seed.routes ? { ...s, routes: seed.routes, type: seed.type ?? s.type } : s);
   };
   push(refStop);
-  for (const r of refStop.routes || []) {
+  for (const r of halteMapRoutes(refStop, filterRoute)) {
     const d = details[r];
     if (!d) continue;
     for (const s of corridorStops(d)) push(s);
@@ -147,16 +152,28 @@ export function halteMapStops(
   return out;
 }
 
+// Rute-rute patokan yang dihitung peta Halte: semua bila filter
+// "ALL"/kosong/tidak dikenal, satu rute bila filter memilihnya.
+function halteMapRoutes(refStop: SeedStop, filterRoute?: string): string[] {
+  const routes = refStop.routes || [];
+  if (filterRoute && filterRoute !== "ALL" && routes.includes(filterRoute)) {
+    return [filterRoute];
+  }
+  return routes;
+}
+
 // Garis peta Halte opsi B: satu garis per arah tiap rute patokan yang
 // detailnya ada + satu warna per garis (warna rute itu). Rute yang
 // detailnya gagal/tidak ada -> tidak ada garisnya (jujur).
+// Gelombang 3 (issue #15): filterRoute membatasi ke satu rute.
 export function halteMapLines(
   refStop: SeedStop,
   details: Record<string, RouteDetail>,
+  filterRoute?: string,
 ): { lines: LngLat[][]; colors: string[] } {
   const lines: LngLat[][] = [];
   const colors: string[] = [];
-  for (const r of refStop.routes || []) {
+  for (const r of halteMapRoutes(refStop, filterRoute)) {
     const d = details[r];
     if (!d) continue;
     const color = `#${d.color || "1BAC47"}`;
