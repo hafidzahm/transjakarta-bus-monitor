@@ -414,6 +414,18 @@ export function etaCellForMinutes(min: number | null | undefined, tsMs: number, 
   return { display: "minutes", etaInt, clock, colorCls };
 }
 
+// v1.9.2 (M10, #12) — umur data di baris sumber ETA saat pesan basi.
+// Ambang sama dengan warna kolom ETA (>15 detik, etaCell). Saat segar,
+// sumber tampil apa adanya; saat basi, ditempel "· {ageLabel}" agar
+// pengguna tahu seberapa lama ETA itu dihitung dari pesan terakhir.
+// Format ETA (menit/"Sekarang"/jam) TIDAK berubah — hanya baris sumber.
+export function etaSrcAge(src: string | null, tsMs: number, now: number): string | null {
+  if (!src) return null;
+  if (!tsMs) return src;
+  if (Math.floor((now - tsMs) / 1000) <= 15) return src;
+  return `${src} · ${ageLabel(tsMs, now)}`;
+}
+
 export function ageLabel(tsMs: number, now: number): string {
   if (!tsMs) return "-";
   const s = Math.max(0, Math.floor((now - tsMs) / 1000));
