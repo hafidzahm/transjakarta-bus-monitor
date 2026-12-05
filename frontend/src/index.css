@@ -235,7 +235,11 @@ body {
    koneksi di bawah judul (default tersembunyi, dibuka lewat lingkaran). */
 .bus-heading-row { display: flex; align-items: center; gap: 12px; }
 .bus-heading-row h2 { margin: 0; }
-.conn-dot { width: 22px; height: 22px; border-radius: 50%; border: 0; flex-shrink: 0; cursor: pointer; padding: 0; }
+/* H4: hit area 44x44 (dot visual 22px tetap di tengah via flex center) —
+   dulu tombolnya 22x22, di bawah minimum 28x28, padahal ini satu-satunya
+   jalan ke info koneksi di mode normal. */
+.conn-dot { width: 44px; height: 44px; border-radius: 50%; border: 0; flex-shrink: 0; cursor: pointer; padding: 0; display: flex; align-items: center; justify-content: center; background: transparent; }
+.conn-dot-visual { width: 22px; height: 22px; border-radius: 50%; display: block; }
 .conn-info { background: var(--color-surface); border: 1px solid var(--color-neutral-200); border-radius: var(--radius); padding: var(--space-sm); margin: var(--space-sm) 0; }
 
 /* Tabel: scroll horizontal hanya jalan terakhir; header menempel saat scroll. */
