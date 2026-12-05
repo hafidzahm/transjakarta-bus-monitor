@@ -47,6 +47,13 @@ export function RefSearch({ stopList, refStop, onSelect, onLookupCode, onServerS
   const [results, setResults] = useState<SeedStop[]>([]);
   const [total, setTotal] = useState(0);
   const [note, setNote] = useState<string | null>(null);
+  // v1.9.2 (M5) — "Memfilter…" selama debounce: input sudah berubah,
+  // hasil belum diperbarui. Dropdown tetap terbuka menampilkan baris
+  // ini (menggantikan hasil lama), supaya hasil query lama tidak
+  // pernah tampil tanpa penanda. Nilai debounce 1 detik TIDAK diubah
+  // (keputusan v1.2.18). Menimpa keputusan v1.2.18 yang menghapus
+  // catatan "Mencari halte…" — disetujui lewat Q1 Gelombang 2.
+  const [filtering, setFiltering] = useState(false);
   // M7 — opsi aktif untuk navigasi keyboard (ArrowUp/Down + Enter).
   // -1 = tidak ada opsi aktif.
   const [active, setActive] = useState(-1);
@@ -94,20 +101,21 @@ export function RefSearch({ stopList, refStop, onSelect, onLookupCode, onServerS
     setTotal(t);
     setNote(t > 200 ? `Menampilkan 200 dari ${t} halte` : null);
     setActive(-1);
+    setFiltering(false);
     setOpen(true);
   };
 
   const handleChange = (value: string) => {
     setInput(value);
     // v1.2.18 — debounce klasik: tiap ketikan me-restart timer 1 detik.
-    // Tambahan Abdul 20:26 WIB: kata "Mencari halte…" DIHILANGKAN —
-    // selama menunggu tidak ada catatan apa pun; daftar hasil muncul
-    // begitu saja 1 detik setelah berhenti mengetik (catatan lain
-    // seperti "Menampilkan 200 dari …" dan "Tidak ditemukan di
-    // server." tetap ada, karena itu hasil, bukan status menunggu).
+    // v1.9.2 (M5) — selama menunggu, dropdown tetap terbuka dengan
+    // baris "Memfilter…" (bukan tertutup tanpa kabar seperti dulu,
+    // dan bukan menampilkan hasil query lama).
     clearTimer();
     setNote(null);
-    setOpen(false);
+    setFiltering(true);
+    setActive(-1);
+    setOpen(true);
     timerRef.current = window.setTimeout(() => {
       timerRef.current = null;
       runSearch(latestInput.current);
@@ -118,6 +126,7 @@ export function RefSearch({ stopList, refStop, onSelect, onLookupCode, onServerS
     setInput(refDisplay(refStop));
     setOpen(false);
     setNote(null);
+    setFiltering(false);
   };
 
   // v1.2.16 — kembalikan tampilan patokan bila kolom ditinggalkan
@@ -128,6 +137,7 @@ export function RefSearch({ stopList, refStop, onSelect, onLookupCode, onServerS
 
   const applyInput = async () => {
     clearTimer();
+    setFiltering(false);
     const value = latestInput.current;
     const found = parseRefInput(value, stopListRef.current);
     if (found) {
@@ -151,6 +161,7 @@ export function RefSearch({ stopList, refStop, onSelect, onLookupCode, onServerS
 
   const handleServerSearch = async () => {
     clearTimer();
+    setFiltering(false);
     const found = await onServerSearch(latestInput.current);
     setResults(found.slice(0, 200));
     setTotal(found.length);
@@ -180,17 +191,23 @@ export function RefSearch({ stopList, refStop, onSelect, onLookupCode, onServerS
               e.preventDefault();
               // M7 — Enter memilih opsi aktif (bila ada), bila tidak
               // perilaku lama (pencocokan eksak / lookup / revert).
-              if (active >= 0 && results[active]) {
+              // v1.9.2 (M5) — selama "Memfilter…", opsi aktif tidak
+              // berlaku (hasil yang tampil bukan hasil query ini);
+              // Enter jatuh ke applyInput (terapkan input persis).
+              if (!filtering && active >= 0 && results[active]) {
                 const s = results[active];
                 onSelect(s);
                 setOpen(false);
                 setNote(null);
+                setFiltering(false);
               } else {
                 void applyInput();
               }
             } else if (e.key === "ArrowDown") {
               e.preventDefault();
-              if (results.length > 0) {
+              // v1.9.2 (M5) — selama "Memfilter…", jangan navigasi
+              // hasil lama (bukan hasil query ini).
+              if (!filtering && results.length > 0) {
                 if (!open) setOpen(true);
                 setActive((a) => Math.min(a + 1, results.length - 1));
               }
@@ -199,6 +216,7 @@ export function RefSearch({ stopList, refStop, onSelect, onLookupCode, onServerS
               setActive((a) => Math.max(a - 1, -1));
             } else if (e.key === "Escape") {
               clearTimer();
+              setFiltering(false);
               setOpen(false);
               revertIfEmpty();
             }
@@ -209,12 +227,14 @@ export function RefSearch({ stopList, refStop, onSelect, onLookupCode, onServerS
             // tidak perlu menghapus "H00123P — Mampang Prapatan"
             // huruf per huruf sebelum mengetik halte baru.
             clearTimer();
+            setFiltering(false);
             setInput("");
             setOpen(false);
             setNote(null);
           }}
           onBlur={() => {
             clearTimer();
+            setFiltering(false);
             revertIfEmpty();
             hideRef.current = window.setTimeout(() => setOpen(false), 200);
           }}
@@ -228,26 +248,37 @@ export function RefSearch({ stopList, refStop, onSelect, onLookupCode, onServerS
       {note && <div className="ref-note">{note}</div>}
       {open && (
         <div className="ref-list" id="refSearch-listbox" role="listbox">
-          {results.length === 0 && <div className="ref-item ref-item-empty">Tidak ada halte yang cocok.</div>}
-          {results.map((s, i) => (
-            <button
-              key={s.code}
-              id={`refSearch-option-${i}`}
-              type="button"
-              role="option"
-              aria-selected={i === active}
-              className={`ref-item${i === active ? " ref-item-active" : ""}`}
-              onMouseEnter={() => setActive(i)}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                onSelect(s);
-                setOpen(false);
-                setNote(null);
-              }}
-            >
-              {refDisplay(s)}
-            </button>
-          ))}
+          {filtering ? (
+            <div className="ref-item ref-item-empty">Memfilter…</div>
+          ) : (
+            <>
+              {results.length === 0 && <div className="ref-item ref-item-empty">Tidak ada halte yang cocok.</div>}
+              {results.map((s, i) => (
+                <button
+                  key={s.code}
+                  id={`refSearch-option-${i}`}
+                  type="button"
+                  role="option"
+                  aria-selected={i === active}
+                  className={`ref-item${i === active ? " ref-item-active" : ""}`}
+                  onMouseEnter={() => setActive(i)}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    // v1.9.2 (M5) — batalkan timer debounce yang mungkin
+                    // masih berjalan, supaya hasil lama tidak muncul
+                    // lagi setelah pilihan diterapkan.
+                    clearTimer();
+                    setFiltering(false);
+                    onSelect(s);
+                    setOpen(false);
+                    setNote(null);
+                  }}
+                >
+                  {refDisplay(s)}
+                </button>
+              ))}
+            </>
+          )}
         </div>
       )}
     </div>

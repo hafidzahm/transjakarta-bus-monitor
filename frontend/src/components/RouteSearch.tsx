@@ -20,6 +20,10 @@ export function RouteSearch({ routes, selected, onSelect, routesSource }: RouteS
   const [open, setOpen] = useState(false);
   const [results, setResults] = useState<RouteSearchItem[]>([]);
   const [note, setNote] = useState<string | null>(null);
+  // v1.9.2 (M5) — "Memfilter…" selama debounce (sama seperti RefSearch):
+  // dropdown tetap terbuka menampilkan baris ini, bukan hasil lama.
+  // Debounce 1 detik TIDAK diubah (v1.2.18).
+  const [filtering, setFiltering] = useState(false);
   // M7 — opsi aktif untuk navigasi keyboard (ArrowUp/Down + Enter).
   // -1 = tidak ada opsi aktif.
   const [active, setActive] = useState(-1);
@@ -65,6 +69,7 @@ export function RouteSearch({ routes, selected, onSelect, routesSource }: RouteS
     setResults(r);
     setNote(r.length ? null : "Tidak ada rute yang cocok.");
     setActive(-1);
+    setFiltering(false);
     setOpen(true);
   };
 
@@ -72,7 +77,11 @@ export function RouteSearch({ routes, selected, onSelect, routesSource }: RouteS
     setInput(value);
     clearTimer();
     setNote(null);
-    setOpen(false);
+    // v1.9.2 (M5) — selama debounce, dropdown tetap terbuka dengan
+    // baris "Memfilter…" (bukan tertutup tanpa kabar, bukan hasil lama).
+    setFiltering(true);
+    setActive(-1);
+    setOpen(true);
     timerRef.current = window.setTimeout(() => {
       timerRef.current = null;
       runSearch(latestInput.current);
@@ -83,10 +92,12 @@ export function RouteSearch({ routes, selected, onSelect, routesSource }: RouteS
     setInput(selected ? routeDisplay(selected) : "");
     setOpen(false);
     setNote(null);
+    setFiltering(false);
   };
 
   const applyInput = () => {
     clearTimer();
+    setFiltering(false);
     const q = latestInput.current.trim();
     const exact = routesRef.current.find((r) => r.id.toLowerCase() === q.toLowerCase());
     if (exact) {
@@ -120,17 +131,22 @@ export function RouteSearch({ routes, selected, onSelect, routesSource }: RouteS
               e.preventDefault();
               // M7 — Enter memilih opsi aktif (bila ada), bila tidak
               // perilaku lama (pencocokan eksak / revert).
-              if (active >= 0 && results[active]) {
+              // v1.9.2 (M5) — selama "Memfilter…", opsi aktif tidak
+              // berlaku (hasil yang tampil bukan hasil query ini).
+              if (!filtering && active >= 0 && results[active]) {
                 const r = results[active];
                 onSelect(r);
                 setOpen(false);
                 setNote(null);
+                setFiltering(false);
               } else {
                 applyInput();
               }
             } else if (e.key === "ArrowDown") {
               e.preventDefault();
-              if (results.length > 0) {
+              // v1.9.2 (M5) — selama "Memfilter…", jangan navigasi
+              // hasil lama (bukan hasil query ini).
+              if (!filtering && results.length > 0) {
                 if (!open) setOpen(true);
                 setActive((a) => Math.min(a + 1, results.length - 1));
               }
@@ -139,6 +155,7 @@ export function RouteSearch({ routes, selected, onSelect, routesSource }: RouteS
               setActive((a) => Math.max(a - 1, -1));
             } else if (e.key === "Escape") {
               clearTimer();
+              setFiltering(false);
               setOpen(false);
               if (latestInput.current === "") revert();
             }
@@ -146,12 +163,14 @@ export function RouteSearch({ routes, selected, onSelect, routesSource }: RouteS
           onFocus={() => {
             if (hideRef.current) window.clearTimeout(hideRef.current);
             clearTimer();
+            setFiltering(false);
             setInput("");
             setOpen(false);
             setNote(null);
           }}
           onBlur={() => {
             clearTimer();
+            setFiltering(false);
             if (latestInput.current === "") revert();
             hideRef.current = window.setTimeout(() => setOpen(false), 200);
           }}
@@ -162,26 +181,37 @@ export function RouteSearch({ routes, selected, onSelect, routesSource }: RouteS
       {note && <div className="ref-note">{note}</div>}
       {open && (
         <div className="ref-list" id="routeSearch-listbox" role="listbox">
-          {results.length === 0 && <div className="ref-item ref-item-empty">Tidak ada rute yang cocok.</div>}
-          {results.map((r, i) => (
-            <button
-              key={r.id}
-              id={`routeSearch-option-${i}`}
-              type="button"
-              role="option"
-              aria-selected={i === active}
-              className={`ref-item${i === active ? " ref-item-active" : ""}`}
-              onMouseEnter={() => setActive(i)}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                onSelect(r);
-                setOpen(false);
-                setNote(null);
-              }}
-            >
-              {routeDisplay(r)}
-            </button>
-          ))}
+          {filtering ? (
+            <div className="ref-item ref-item-empty">Memfilter…</div>
+          ) : (
+            <>
+              {results.length === 0 && <div className="ref-item ref-item-empty">Tidak ada rute yang cocok.</div>}
+              {results.map((r, i) => (
+                <button
+                  key={r.id}
+                  id={`routeSearch-option-${i}`}
+                  type="button"
+                  role="option"
+                  aria-selected={i === active}
+                  className={`ref-item${i === active ? " ref-item-active" : ""}`}
+                  onMouseEnter={() => setActive(i)}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    // v1.9.2 (M5) — batalkan timer debounce yang mungkin
+                    // masih berjalan, supaya hasil lama tidak muncul
+                    // lagi setelah pilihan diterapkan.
+                    clearTimer();
+                    setFiltering(false);
+                    onSelect(r);
+                    setOpen(false);
+                    setNote(null);
+                  }}
+                >
+                  {routeDisplay(r)}
+                </button>
+              ))}
+            </>
+          )}
         </div>
       )}
     </div>
