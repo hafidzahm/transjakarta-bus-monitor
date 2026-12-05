@@ -10,6 +10,10 @@
   /* Warna: biru TJ diterangkan agar terbaca di latar gelap; netral gelap. */
   --color-primary: #2f7de1;
   --color-primary-dark: #1d5cb8;
+  /* H1: tombol primer memakai token sendiri (#1d5cb8, putih 6,41:1) —
+     --color-primary (#2f7de1, putih 4,08:1) tetap untuk legenda "Bus live"
+     yang memakai warna sebagai TEKS (4,71:1, lolos) — jangan disamakan. */
+  --color-btn-primary: #1d5cb8;
   --color-accent: oklch(65% 0.25 30);
   --color-neutral-50: #0b0f14;
   --color-neutral-100: #161e2a;
@@ -58,6 +62,7 @@
 .app[data-theme="light"] {
   --color-primary: #1d5cb8;
   --color-primary-dark: #174a94;
+  --color-btn-primary: #1d5cb8;
   --color-neutral-50: #f4f6f8;
   --color-neutral-100: #ffffff;
   --color-neutral-200: #d7dee6;
@@ -94,7 +99,7 @@ body {
 
 .skip-link {
   position: absolute; left: -9999px; top: 0;
-  background: var(--color-primary); color: #fff; padding: var(--space-xs) var(--space-sm);
+  background: var(--color-btn-primary); color: #fff; padding: var(--space-xs) var(--space-sm);
 }
 .skip-link:focus { left: var(--space-md); top: var(--space-md); z-index: 50; }
 
@@ -121,7 +126,7 @@ body {
 .btn:hover:not(:disabled) { background: var(--color-surface-hover); }
 .btn:active:not(:disabled) { transform: scale(0.98); }
 .btn:disabled { opacity: 0.55; cursor: default; }
-.btn-primary { background: var(--color-primary); border-color: var(--color-primary); color: #fff; }
+.btn-primary { background: var(--color-btn-primary); border-color: var(--color-btn-primary); color: #fff; }
 .btn-primary:hover:not(:disabled) { background: var(--color-primary-dark); }
 .btn-row { display: flex; flex-wrap: wrap; gap: var(--space-xs); margin: var(--space-sm) 0; }
 
