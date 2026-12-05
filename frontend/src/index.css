@@ -204,7 +204,7 @@ body {
 .chip-sel { border-color: var(--color-primary); box-shadow: 0 0 0 1px var(--color-primary) inset; }
 /* v1.3.3 — chip rute yang terbukti live lewat patokan tapi belum ada
    di seed: border hijau supaya beda dari chip seed. */
-.chip-live { border-color: #22c55e; }
+.chip-live { border-color: var(--color-live); }
 .filter-block select { padding: 10px 12px; border: 1px solid var(--color-neutral-200); background: var(--color-surface); color: var(--color-neutral-900); margin: 0 var(--space-sm) var(--space-xs) 0; }
 .col-toggles { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 4px; }
 .col-toggle { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; font-size: var(--font-size-sm); }
