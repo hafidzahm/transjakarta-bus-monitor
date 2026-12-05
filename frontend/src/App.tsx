@@ -2132,7 +2132,7 @@ export function App() {
             kartu bus. */}
         Data live dari MQTT Transjakarta · Estimasi selalu berlabel sumber.
         <br />
-        Versi aplikasi: v1.9.4 (konfigurasi TJ dari env var).
+        Versi aplikasi: v1.9.5 (tombol back HP di Detail Bus).
         {/* v1.2.14 — tombol Mode developer pindah ke paling bawah,
             atas klarifikasi Abdul 20:11 WIB ("tombol modenya
             maksudku"): tombol ini yang dipindah, bukan panelnya
