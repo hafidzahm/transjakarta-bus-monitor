@@ -161,7 +161,7 @@ body {
    membuat kartu Halte/Rute ikut tinggi — laporan Abdul 22:10 WIB).
    Tiap slide setinggi kontennya sendiri; track tetap setinggi slide
    tertinggi, tapi kartu lain tidak meregang. */
-.search-carousel-track { display: flex; align-items: flex-start; transition: transform 250ms ease-in-out; }
+.search-carousel-track { display: flex; align-items: flex-start; transition: transform 250ms ease-in-out, height 250ms ease-in-out; }
 .search-carousel-slide { flex: 0 0 100%; min-width: 0; }
 /* H6: slide non-aktif (aria-hidden) tidak boleh bisa difokuskan —
    React 18.3.1 tidak mendukung prop inert, jadi pakai visibility:
