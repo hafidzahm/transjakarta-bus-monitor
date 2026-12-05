@@ -1,8 +1,37 @@
-# Monitor Bus TJ — React (FE) + NestJS (BE) — v1.9.3
+# Monitor Bus TJ — React (FE) + NestJS (BE) — v1.9.4
 
 Port halaman tunggal `mqtt-live-7b-browser.html` (v13.26) menjadi aplikasi
 terpisah: frontend React + Vite + TypeScript, backend NestJS + TypeScript.
 **File HTML lama tidak diubah** — proyek ini hidup berdampingan dengannya.
+
+## v1.9.4 — konfigurasi TJ dari env var (5 Des 2026)
+
+- Konstanta TJ (URL API, device ID, URL broker fallback) tidak lagi
+  hardcode di repo — frontend membacanya dari `VITE_TJ_API` /
+  `VITE_DEVICE_ID` / `VITE_BROKER_FALLBACK` (Vite), backend dari `TJ_API` /
+  `DEVICE_ID` / `BROKER_FALLBACK` (`process.env`, dimuat `@nestjs/config` +
+  `dotenv` di `main.ts`). Nilai ada di file `.env` (gitignored) dan, untuk
+  CI, di GitHub Secrets — **tiga secret wajib dibuat di Settings sebelum
+  tag v1.9.4, kalau tidak build CI gagal** (plugin `require-tj-env` di
+  `vite.config.ts` membatalkan build bila var kosong; build tanpa env var
+  gagal dengan pesan jelas, bukan diam-diam rusak). Timeout 15000 tetap
+  konstanta kode (bukan kredensial). `App.tsx` memakai fallback broker
+  dari env var bila fetch config gagal; bila itu pun kosong, MQTT tidak
+  menghubungkan dan menampilkan pesan yang jelas.
+- File test memakai URL/identitas palsu (`wss://broker.test/mqtt`,
+  `https://api.test`, `test-device`); script `fetch-corridor-seeds.mjs`
+  membaca `TJ_API`/`TJ_DEVICE_ID` dari environment. README dan komentar
+  tidak lagi menyebut URL literal.
+- Verifikasi: Vitest 236/236 (termasuk 4 test baru env var), tsc bersih;
+  test backend 15/15 + e2e 5/5; Playwright koridor 22/22, fallback peta
+  13/13, halte-rute 27/27, keyboard 34/34, filter garis rute 11/11.
+  Build single-file dengan env var berhasil (nilai dari env tersisip ke
+  bundle); tanpa env var build gagal dengan pesan jelas.
+- Catatan: nilai tetap ada di hasil build (HTML/APK) karena aplikasi
+  client-side butuh URL aslinya — env var menyembunyikan dari repo,
+  bukan dari output build. Riwayat commit lama masih berisi nilai lama;
+  pembersihannya (tulis ulang riwayat + force-push) adalah pekerjaan
+  terpisah (issue #19), setelah v1.9.4 rilis.
 
 ## v1.9.3 — filter garis rute peta Halte ikut chip rute (5 Des 2026)
 

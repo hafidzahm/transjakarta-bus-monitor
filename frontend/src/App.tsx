@@ -2071,7 +2071,7 @@ export function App() {
             kartu bus. */}
         Data live dari MQTT Transjakarta · Estimasi selalu berlabel sumber.
         <br />
-        Versi aplikasi: v1.9.3 (filter garis rute peta Halte, Gelombang 3).
+        Versi aplikasi: v1.9.4 (konfigurasi TJ dari env var).
         {/* v1.2.14 — tombol Mode developer pindah ke paling bawah,
             atas klarifikasi Abdul 20:11 WIB ("tombol modenya
             maksudku"): tombol ini yang dipindah, bukan panelnya
