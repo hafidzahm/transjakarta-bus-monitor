@@ -24,6 +24,7 @@ import {
   type StopRef,
 } from "./lib/bus";
 import { DIRECT_MODE, api, stopsFromResponse } from "./lib/api";
+import { getBrokerFallback } from "./lib/tjDirect";
 import {
   classifyBusDirection,
   confidenceLabel,
@@ -307,7 +308,7 @@ export function App() {
   const mapActive = devMode && view === "map";
   const mapActiveRef = useRef(mapActive);
   mapActiveRef.current = mapActive;
-  const brokerRef = useRef("***REMOVED***");
+  const brokerRef = useRef(getBrokerFallback() ?? "");
   const connAttemptedRef = useRef(false);
   const authFailsRef = useRef(0);
   const reconnectAttemptsRef = useRef(0);
@@ -483,6 +484,11 @@ export function App() {
     endedRef.current = false;
     authStoppedRef.current = false;
     connAttemptedRef.current = true;
+    if (!brokerRef.current) {
+      setConnStatus("Broker belum diketahui — config gagal dan VITE_BROKER_FALLBACK belum di-set. Isi file .env di frontend/ (lihat .env.example).");
+      elog("mqtt.js: broker kosong (config gagal, tanpa fallback env var) — tidak menghubungkan");
+      return;
+    }
     setConnStatus("Menghubungkan ke " + brokerRef.current + " ... (persis aplikasi: mqtt.js tanpa clientId, tanpa auth)");
     elog("mqtt.js: connect (tanpa clientId = persis aplikasi: mqtt.js akan pakai mqttjs_ acak)");
     const client = mqttLib.connect(brokerRef.current, { clean: true, keepalive: 30, reconnectPeriod: 0 });
