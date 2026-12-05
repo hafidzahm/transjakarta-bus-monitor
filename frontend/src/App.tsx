@@ -2063,7 +2063,7 @@ export function App() {
             kartu bus. */}
         Data live dari MQTT Transjakarta · Estimasi selalu berlabel sumber.
         <br />
-        Versi aplikasi: v1.9.1 (perbaikan desain Gelombang 1: kontras &amp; keyboard).
+        Versi aplikasi: v1.9.2 (perbaikan desain Gelombang 2).
         {/* v1.2.14 — tombol Mode developer pindah ke paling bawah,
             atas klarifikasi Abdul 20:11 WIB ("tombol modenya
             maksudku"): tombol ini yang dipindah, bukan panelnya

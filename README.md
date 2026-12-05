@@ -1,8 +1,35 @@
-# Monitor Bus TJ — React (FE) + NestJS (BE) — v1.9.1
+# Monitor Bus TJ — React (FE) + NestJS (BE) — v1.9.2
 
 Port halaman tunggal `mqtt-live-7b-browser.html` (v13.26) menjadi aplikasi
 terpisah: frontend React + Vite + TypeScript, backend NestJS + TypeScript.
 **File HTML lama tidak diubah** — proyek ini hidup berdampingan dengannya.
+
+## v1.9.2 — perbaikan desain Gelombang 2: umpan balik, struktur & kebersihan (5 Des 2026)
+
+- Fase 4: tinggi track carousel mengikuti slide aktif; garis rute di bawah
+  label halte (label 12px, halo 2px); clustering dot halte di peta Halte
+  (radius 40, sampai zoom 14) dan peta Detail Bus (radius 30) — ketuk
+  cluster = zoom in, ketuk dot = buka kartu halte; **bukan opsi A: semua
+  329/403 halte tetap ada di source**; lantai font kecil naik (xs 12→13px),
+  label ETA 14px; skenario v1.2.4 (pill rute satu baris) terverifikasi ulang.
+- Fase 5: indikator "Memfilter…" selama debounce pencarian (1 detik);
+  indikator "Memuat peta rute…" saat detail rute/koridor dimuat; tombol
+  filter berlabel "Filter ▾/▴"; empty state baru tanpa "Hubungkan live";
+  umur data di baris sumber ETA saat pesan basi (>15 detik); chip arah
+  hanya tujuan ("Kampung Rambutan") — tripId + sumber keyakinan pindah ke
+  Detail Bus (perubahan format chip v1.2.7, disetujui eksplisit lewat Q3).
+- Fase 6: urutan heading benar (h1 sebelum h2) tanpa ubah tampilan
+  (screenshot sebelum/sesudah identik 0 piksel); token `--color-live-soft`
+  didefinisikan di kedua tema; atribusi peta 12px (koreksi: prefix class
+  MapLibre adalah `maplibregl-`, bukan `maplibre-` — selector rencana
+  tidak cocok dengan apa pun); footer dipangkas ("v13.26" + URL broker
+  pindah ke panel developer); footer (toggle tema + Mode developer) juga
+  tampil di Detail Bus, yang kini punya h1 sendiri; tombol Mode developer
+  dari detail kembali ke daftar dengan panel terbuka.
+- Verifikasi: Vitest 229/229, tsc bersih; Playwright koridor 22/22,
+  fallback peta 13/13, halte-rute 27/27, keyboard 34/34, Gelombang 2
+  (V1–V15) 103 cek lolos. Dua suite lama (keyboard K3/K4, halte-rute R1/R7)
+  diperbarui untuk menunggu hasil asli melewati "Memfilter…" (Job 5.1).
 
 ## v1.9.1 — perbaikan desain Gelombang 1: kontras & keyboard (5 Des 2026)
 
