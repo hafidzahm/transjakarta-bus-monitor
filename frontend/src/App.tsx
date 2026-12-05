@@ -205,6 +205,12 @@ export function App() {
   const [routeList, setRouteList] = useState<RouteSearchItem[]>(() => routesFromSeed(ROUTE_INFO));
   const [routeListSource, setRouteListSource] = useState<"api" | "seed" | "loading">("loading");
   const [selectedRouteDetail, setSelectedRouteDetail] = useState<RouteDetail | null>(null);
+  // v1.9.2 (M8) — penanda "sedang memuat detail" (terpisah dari detail
+  // itu sendiri, yang null baik saat menunggu MAUPUN saat fetch gagal):
+  // teks "Memuat peta rute…" hanya tampil selama menunggu; bila fetch
+  // gagal, tidak ada peta DAN tidak ada teks loading (keputusan terkunci
+  // issue #4 — tanpa detail -> tanpa peta).
+  const [routeDetailLoading, setRouteDetailLoading] = useState(false);
   const isRouteMode = cardIndex === 1;
   // v1.9.0 — mode koridor: kartu pencarian ketiga (2 = Koridor).
   // Koridor terpilih tersimpan di tjSelectedCorridor (pola yang sama
@@ -218,6 +224,8 @@ export function App() {
     }
   });
   const [selectedCorridorDetail, setSelectedCorridorDetail] = useState<RouteDetail | null>(null);
+  // v1.9.2 (M8) — padanan routeDetailLoading untuk koridor.
+  const [corridorDetailLoading, setCorridorDetailLoading] = useState(false);
   const isCorridorMode = cardIndex === 2;
   const selectedRoute: RouteSearchItem | null = selectedRouteCode
     ? routeList.find((r) => r.id === selectedRouteCode) || null
@@ -704,15 +712,26 @@ export function App() {
     } catch {
       /* abaikan */
     }
+    // v1.9.2 (M8) — guard `cancelled`: bila rute diganti sebelum fetch
+    // selesai, hasil fetch lama tidak boleh menimpa detail rute baru
+    // (dan tidak mematikan penanda loading fetch baru).
+    let cancelled = false;
     (async () => {
+      setRouteDetailLoading(true);
       try {
         const data = await api.route(selectedRouteCode);
+        if (cancelled) return;
         const d = parseRouteDetail(data);
         setSelectedRouteDetail(d);
       } catch {
-        setSelectedRouteDetail(null);
+        if (!cancelled) setSelectedRouteDetail(null);
+      } finally {
+        if (!cancelled) setRouteDetailLoading(false);
       }
     })();
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedRouteCode, isRouteMode]);
 
@@ -733,15 +752,24 @@ export function App() {
     } catch {
       /* abaikan */
     }
+    // v1.9.2 (M8) — guard `cancelled` (sama seperti efek rute).
+    let cancelled = false;
     (async () => {
+      setCorridorDetailLoading(true);
       try {
         const data = await api.route(selectedCorridorId);
+        if (cancelled) return;
         const d = parseRouteDetail(data);
         setSelectedCorridorDetail(d);
       } catch {
-        setSelectedCorridorDetail(null);
+        if (!cancelled) setSelectedCorridorDetail(null);
+      } finally {
+        if (!cancelled) setCorridorDetailLoading(false);
       }
     })();
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedCorridorId, isCorridorMode]);
 
@@ -1636,7 +1664,7 @@ export function App() {
                 screenshot Velodrome H00258P di peta Koridor 6).
                 Peta koridor adalah isi mode Koridor — view tidak
                 berlaku di sini. */
-            corridorRefStop && (
+            corridorRefStop ? (
               <LiveMap
                 scope="corridor"
                 buses={rows}
@@ -1652,7 +1680,13 @@ export function App() {
                 onSelectBus={openDetail}
                 onMakeRef={setRef}
               />
-            )
+            ) : // v1.9.2 (M8) — koridor dipilih tapi detail belum tiba:
+            // tampilkan teks loading (bukan area kosong). Bila fetch
+            // gagal, loading=false -> tidak ada teks DAN tidak ada
+            // peta (keputusan terkunci issue #4).
+            selectedCorridorId && !selectedCorridorDetail && corridorDetailLoading ? (
+              <p className="small">Memuat peta rute…</p>
+            ) : null
           ) : view === "map" ? (
             <LiveMap
               buses={mapBuses.shown}
@@ -1718,6 +1752,13 @@ export function App() {
                   onSelectBus={openDetail}
                   onMakeRef={setRef}
                 />
+              )}
+              {/* v1.9.2 (M8) — rute dipilih tapi detail belum tiba:
+                  teks loading di area peta (bukan area kosong).
+                  Bila fetch gagal, loading=false -> tidak ada teks
+                  DAN tidak ada peta (keputusan terkunci issue #4). */}
+              {isRouteMode && selectedRoute && !selectedRouteDetail && routeDetailLoading && (
+                <p className="small">Memuat peta rute…</p>
               )}
               <BusList rows={rows} emptyState={emptyState} refStop={refStop} now={now} stopListType={stopListType} dirText={dirText} routeMode={isRouteMode} onSelect={openDetail} />
             </>
