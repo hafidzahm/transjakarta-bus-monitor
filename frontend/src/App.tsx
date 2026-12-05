@@ -1768,11 +1768,15 @@ export function App() {
           )}
           {(mapActive ? mapBuses.total : rows.length) === 0 && !emptyState && !(isRouteMode && !selectedRoute) && !(isCorridorMode && !selectedCorridorId) && (
             <p className="small">
+              {/* v1.9.2 (M9) — kata-kata baru disetujui Abdul (Q6):
+                  tidak lagi menyuruh "Hubungkan live" (tombol itu
+                  tidak ada di mode normal); penyebab kosong yang
+                  jujur adalah jaringan / menunggu pesan pertama. */}
               {isRouteMode
-                ? `Belum ada bus live rute ${selectedRouteCode}. Hubungkan live dan tunggu pesan pertama.`
+                ? `Belum ada bus live rute ${selectedRouteCode} — menunggu pesan pertama. Bila tetap kosong, periksa koneksi internet; info koneksi ada di titik di samping judul.`
                 : isCorridorMode
-                  ? `Belum ada bus live koridor ${selectedCorridorId}. Hubungkan live dan tunggu pesan pertama.`
-                  : "Belum ada data bus. Hubungkan live dan tunggu pesan pertama."}
+                  ? `Belum ada bus live koridor ${selectedCorridorId} — menunggu pesan pertama. Bila tetap kosong, periksa koneksi internet; info koneksi ada di titik di samping judul.`
+                  : "Belum ada data bus — menunggu pesan pertama. Bila tetap kosong, periksa koneksi internet; info koneksi ada di titik di samping judul."}
             </p>
           )}
         </section>
