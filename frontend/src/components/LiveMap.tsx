@@ -328,7 +328,9 @@ export function LiveMap({
         paint: {
           "circle-radius": 6,
           "circle-color": "#ffffff",
-          "circle-stroke-color": "#1d5cb8",
+          /* H2: stroke dot halte = token --color-stop (MapLibre tidak bisa
+             var() CSS, jadi nilai harfiah per tema: gelap #6ea8fe, terang #155e9c). */
+          "circle-stroke-color": theme === "dark" ? "#6ea8fe" : "#155e9c",
           "circle-stroke-width": 2,
         },
       });
@@ -477,7 +479,7 @@ export function LiveMap({
             id: "my-location-accuracy",
             type: "fill",
             source: "my-location-accuracy",
-            paint: { "fill-color": "#1d5cb8", "fill-opacity": 0.15 },
+            paint: { "fill-color": theme === "dark" ? "#6ea8fe" : "#155e9c", "fill-opacity": 0.15 },
           });
         } else {
           (map.getSource("my-location-accuracy") as unknown as { setData: (d: unknown) => void }).setData(data);
