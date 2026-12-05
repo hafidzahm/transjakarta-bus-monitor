@@ -152,6 +152,11 @@ function applyRouteLines(
     source: "route-lines-src",
     paint: { "line-color": ["get", "color"], "line-width": 4, "line-opacity": 0.9 },
   });
+  // M3 (v1.9.2) — garis rute di BAWAH label halte: pindahkan layer halte
+  // ke atas garis (moveLayer tanpa beforeId = ke puncak tumpukan).
+  // Guard getLayer: addStopLayers bisa belum berjalan saat ini dipanggil.
+  if (map.getLayer("stops")) map.moveLayer("stops");
+  if (map.getLayer("stops-label")) map.moveLayer("stops-label");
 }
 
 function etaText(b: BusRecord, ref: StopRef, now: number): { text: string; cls: string } {
@@ -341,14 +346,14 @@ export function LiveMap({
         minzoom: 15,
         layout: {
           "text-field": ["get", "name"],
-          "text-size": 11,
+          "text-size": 12,
           "text-offset": [0, 1.2],
           "text-anchor": "top",
         },
         paint: {
           "text-color": theme === "dark" ? "#e8edf3" : "#111827",
           "text-halo-color": theme === "dark" ? "#0b0f14" : "#ffffff",
-          "text-halo-width": 1.5,
+          "text-halo-width": 2,
         },
       });
     };
