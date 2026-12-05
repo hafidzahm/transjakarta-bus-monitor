@@ -18,7 +18,10 @@
      Gelap #6ea8fe (7,8:1 di #0b0f14); terang #155e9c (6,3:1 di #f4f6f8,
      dan berbeda jelas dari legenda bus terang #1d5cb8). */
   --color-stop: #6ea8fe;
-  --color-accent: oklch(65% 0.25 30);
+  /* H7: warna fokus BIRU (dulu oklch merah-oranye #ff2815 — terbaca
+     sebagai error). Dipakai :focus-visible + outline marker bus
+     terpilih. Gelap #60a5fa (7,56:1); terang #1d5cb8 (5,92:1). */
+  --color-accent: #60a5fa;
   --color-neutral-50: #0b0f14;
   --color-neutral-100: #161e2a;
   --color-neutral-200: #2a3648;
@@ -68,6 +71,7 @@
   --color-primary-dark: #174a94;
   --color-btn-primary: #1d5cb8;
   --color-stop: #155e9c;
+  --color-accent: #1d5cb8;
   --color-neutral-50: #f4f6f8;
   --color-neutral-100: #ffffff;
   --color-neutral-200: #d7dee6;
