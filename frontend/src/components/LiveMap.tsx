@@ -155,8 +155,11 @@ function applyRouteLines(
   // M3 (v1.9.2) — garis rute di BAWAH label halte: pindahkan layer halte
   // ke atas garis (moveLayer tanpa beforeId = ke puncak tumpukan).
   // Guard getLayer: addStopLayers bisa belum berjalan saat ini dipanggil.
+  // Layer cluster (M14) ikut dipindah — garis tidak boleh menutupi cluster.
   if (map.getLayer("stops")) map.moveLayer("stops");
   if (map.getLayer("stops-label")) map.moveLayer("stops-label");
+  if (map.getLayer("stops-cluster")) map.moveLayer("stops-cluster");
+  if (map.getLayer("stops-cluster-count")) map.moveLayer("stops-cluster-count");
 }
 
 function etaText(b: BusRecord, ref: StopRef, now: number): { text: string; cls: string } {
@@ -325,11 +328,22 @@ export function LiveMap({
     map.addControl(new NavigationControl({ visualizePitch: false }), "top-right");
     const addStopLayers = () => {
       if (map.getSource("stops")) return;
-      map.addSource("stops", { type: "geojson", data: stopsToGeoJSON(stops) });
+      // M14 (v1.9.2) — clustering: dot yang berdekatan dikelompokkan di
+      // zoom jauh (clusterRadius 40, sampai zoom 14); di zoom >= 15 semua
+      // titik terurai dan label tampil seperti sebelumnya. BUKAN opsi A:
+      // semua halte tetap ada di source, hanya cara render yang berubah.
+      map.addSource("stops", {
+        type: "geojson",
+        data: stopsToGeoJSON(stops),
+        cluster: true,
+        clusterRadius: 40,
+        clusterMaxZoom: 14,
+      });
       map.addLayer({
         id: "stops",
         type: "circle",
         source: "stops",
+        filter: ["!", ["has", "point_count"]],
         paint: {
           "circle-radius": 6,
           "circle-color": "#ffffff",
@@ -343,6 +357,7 @@ export function LiveMap({
         id: "stops-label",
         type: "symbol",
         source: "stops",
+        filter: ["!", ["has", "point_count"]],
         minzoom: 15,
         layout: {
           "text-field": ["get", "name"],
@@ -354,6 +369,35 @@ export function LiveMap({
           "text-color": theme === "dark" ? "#e8edf3" : "#111827",
           "text-halo-color": theme === "dark" ? "#0b0f14" : "#ffffff",
           "text-halo-width": 2,
+        },
+      });
+      // Lingkaran cluster + jumlah halte di dalamnya. Warna isi = token
+      // --color-stop (literal per tema, seperti stroke dot); warna angka
+      // dipilih per tema supaya kontras ≥4,5:1 — gelap #111111 di #6ea8fe
+      // (~7,8:1), terang #ffffff di #155e9c (~6,7:1).
+      map.addLayer({
+        id: "stops-cluster",
+        type: "circle",
+        source: "stops",
+        filter: ["has", "point_count"],
+        paint: {
+          "circle-color": theme === "dark" ? "#6ea8fe" : "#155e9c",
+          "circle-radius": ["step", ["get", "point_count"], 14, 10, 18, 30, 24],
+          "circle-stroke-color": "#ffffff",
+          "circle-stroke-width": 2,
+        },
+      });
+      map.addLayer({
+        id: "stops-cluster-count",
+        type: "symbol",
+        source: "stops",
+        filter: ["has", "point_count"],
+        layout: {
+          "text-field": ["get", "point_count_abbreviated"],
+          "text-size": 12,
+        },
+        paint: {
+          "text-color": theme === "dark" ? "#111111" : "#ffffff",
         },
       });
     };
@@ -385,6 +429,38 @@ export function LiveMap({
         setSelStopCode(code);
         setSelBusId(null);
       }
+    });
+    // M14 — ketuk cluster = zoom in ke gugusan (perilaku standar
+    // MapLibre). Didaftarkan juga pada layer angka cluster, supaya ketuk
+    // tepat pada angka tetap zoom (angka dirender layer terpisah).
+    const zoomToCluster = (e: { features?: { properties?: Record<string, unknown>; geometry?: { coordinates?: [number, number] } }[] }) => {
+      const f = e.features && e.features[0];
+      const clusterId = f?.properties?.cluster_id as number | undefined;
+      const coords = f?.geometry?.coordinates;
+      if (clusterId === undefined || !coords) return;
+      const src = map.getSource("stops") as unknown as
+        | { getClusterExpansionZoom: (id: number) => Promise<number> }
+        | undefined;
+      // MapLibre 6.x: getClusterExpansionZoom mengembalikan Promise (bukan
+      // callback ala Mapbox lama) — callback yang diteruskan akan diabaikan
+      // diam-diam dan zoom tidak pernah jalan.
+      src
+        ?.getClusterExpansionZoom(clusterId)
+        .then((zoom) => {
+          if (typeof zoom !== "number") return;
+          map.easeTo({ center: coords, zoom });
+        })
+        .catch(() => {
+          /* abaikan — cluster tetap terlihat, zoom tidak berubah */
+        });
+    };
+    map.on("click", "stops-cluster", zoomToCluster);
+    map.on("click", "stops-cluster-count", zoomToCluster);
+    map.on("mouseenter", "stops-cluster", () => {
+      map.getCanvas().style.cursor = "pointer";
+    });
+    map.on("mouseleave", "stops-cluster", () => {
+      map.getCanvas().style.cursor = "";
     });
     map.on("mouseenter", "stops", () => {
       map.getCanvas().style.cursor = "pointer";
