@@ -1402,10 +1402,14 @@ export function App() {
       </a>
       {/* v1.2.21 — judul + subjudul PINDAH KE BAWAH (perintah Abdul
           20:35 WIB, screenshot header ini): bagian atas halaman kini
-          langsung panel Halte, tanpa judul di atas. Blok judul ini
-          dipindah ke bawah daftar bus, tepat di atas footer (tombol
-          Mode developer tetap paling bawah, di footer, sesuai
-          perintah 20:11 WIB). Isi judul/subjudul TIDAK berubah. */}
+          langsung panel Halte, tanpa judul di atas. v1.9.2 (M13, #13):
+          .hero (h1) kini di DOM SEBELUM <main> (h2) agar urutan
+          heading benar, tapi secara visual tetap di bawah daftar bus
+          lewat `order` di index.css (main 1, .hero 2, footer 3). */}
+      <div className="hero">
+        <h1>Monitor Bus TJ — Live</h1>
+        <p className="subtitle">Port React dari halaman v13.26 · data live dari MQTT Transjakarta · estimasi selalu berlabel sumber</p>
+      </div>
       <main>
         <section className="panel" aria-label="Pencarian">
           {/* v1.3.0 — carousel kartu pencarian (Halte <-> Rute, geser
@@ -1998,14 +2002,6 @@ export function App() {
           </section>
         )}
       </main>
-
-      {/* v1.2.21 — pindahan judul dari atas (lihat komentar di atas
-          <main>): judul + subjudul kini di sini, di bawah daftar bus
-          dan panel Mode developer, di atas footer. */}
-      <div className="hero">
-        <h1>Monitor Bus TJ — Live</h1>
-        <p className="subtitle">Port React dari halaman v13.26 · data live dari MQTT Transjakarta · estimasi selalu berlabel sumber</p>
-      </div>
 
       <footer className="small">
         Data live dari MQTT Transjakarta (broker {brokerRef.current}). Estimasi selalu berlabel sumber: ETA server (dari
