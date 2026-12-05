@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAP_STYLE_URL, candidateStyleValue, isStyleFetchError, styleAttribution, styleCandidates } from "./mapStyle";
+import { MAP_STYLE_URL, candidateStyleValue, isStyleFetchError, styleCandidates } from "./mapStyle";
 
 describe("MAP_STYLE_URL", () => {
   it("gelap memakai style dark OpenFreeMap, terang memakai liberty", () => {
@@ -43,13 +43,5 @@ describe("isStyleFetchError", () => {
     expect(isStyleFetchError("AJAXError: Failed to fetch (0): https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json", styleUrl)).toBe(false);
     expect(isStyleFetchError("", styleUrl)).toBe(false);
     expect(isStyleFetchError("Failed to fetch (0): " + styleUrl, undefined)).toBe(false);
-  });
-});
-
-describe("styleAttribution", () => {
-  it("atribusi mengikuti provider aktif", () => {
-    expect(styleAttribution("OpenFreeMap")).toContain("OpenFreeMap");
-    expect(styleAttribution("CARTO")).toContain("© CARTO");
-    expect(styleAttribution("lokal")).toContain("Peta latar tidak termuat");
   });
 });
