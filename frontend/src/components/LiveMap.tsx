@@ -676,7 +676,7 @@ export function LiveMap({
             disabled={myLocDisabled}
             aria-pressed={follow}
           >
-            📍 {myLocLabel}
+            <span aria-hidden="true">📍</span> {myLocLabel}
           </button>
         )}
         <span className="small live-map-count">

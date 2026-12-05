@@ -168,6 +168,7 @@ export function RefSearch({ stopList, refStop, onSelect, onLookupCode, onServerS
           type="text"
           value={input}
           autoComplete="off"
+          placeholder="Ketik nama atau kode halte, mis. Mampang"
           role="combobox"
           aria-expanded={open}
           aria-controls="refSearch-listbox"
