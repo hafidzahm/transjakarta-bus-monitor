@@ -416,10 +416,12 @@ describe("topik & reconnect", () => {
 
 describe("panel rute N.5/N.6", () => {
   it("banner: teks + warna; warna saja -> label faktual; kosong -> null", () => {
+    // C1: fg banner kini dihitung WCAG — putih di #ff0000 hanya 4,0:1
+    // (gagal), hitam 4,76:1 (lolos). Dulu YIQ memberi putih.
     expect(routeBannerFromData({ route_diversion_banner: "Alih rute via X", header_detail_color: "FF0000" }, "7B")).toEqual({
       text: "Alih rute via X",
       bg: "#ff0000",
-      fg: "#ffffff",
+      fg: "#111111",
     });
     expect(routeBannerFromData({ header_detail_color: "FFFFFF" }, "7B")?.text).toBe("Pengalihan rute 7B");
     expect(routeBannerFromData({}, "7B")).toBeNull();
