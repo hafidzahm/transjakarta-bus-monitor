@@ -10,6 +10,7 @@ import {
   dirState,
   etaCell,
   etaCellForMinutes,
+  etaSrcAge,
   etaRef,
   fmtClock,
   fuzzyScore,
@@ -498,5 +499,24 @@ describe("etaCellForMinutes (v1.4.0 — format ETA dari menit eksplisit, untuk D
       expect(c.clock).toBe(fmtClock(NOW + 45 * 60000));
       expect(c.colorCls).toBe("more30");
     }
+  });
+});
+
+describe("etaSrcAge (v1.9.2, M10, #12)", () => {
+  const NOW = 1_700_000_000_000;
+  const SRC = "ETA server (dari pesan live)";
+  it("segar (<=15 detik) -> sumber apa adanya", () => {
+    expect(etaSrcAge(SRC, NOW, NOW)).toBe(SRC);
+    expect(etaSrcAge(SRC, NOW - 15000, NOW)).toBe(SRC);
+  });
+  it("basi 20 detik -> ditempel umur", () => {
+    expect(etaSrcAge(SRC, NOW - 20000, NOW)).toBe(SRC + " · 20 detik lalu");
+  });
+  it("basi 2 menit -> menit", () => {
+    expect(etaSrcAge(SRC, NOW - 120000, NOW)).toBe(SRC + " · 2 menit lalu");
+  });
+  it("null/ tanpa tsMs -> tidak ditempel", () => {
+    expect(etaSrcAge(null, NOW - 20000, NOW)).toBeNull();
+    expect(etaSrcAge(SRC, 0, NOW)).toBe(SRC);
   });
 });
