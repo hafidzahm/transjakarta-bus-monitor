@@ -1,8 +1,23 @@
-# Monitor Bus TJ — React (FE) + NestJS (BE) — v1.9.2
+# Monitor Bus TJ — React (FE) + NestJS (BE) — v1.9.3
 
 Port halaman tunggal `mqtt-live-7b-browser.html` (v13.26) menjadi aplikasi
 terpisah: frontend React + Vite + TypeScript, backend NestJS + TypeScript.
 **File HTML lama tidak diubah** — proyek ini hidup berdampingan dengannya.
+
+## v1.9.3 — filter garis rute peta Halte ikut chip rute (5 Des 2026)
+
+- Filter chip rute ("Rute patokan") kini diterapkan ke garis & halte peta
+  Halte: pilih "6" → hanya garis hijau + 19 halte rute 6; pilih "7B" →
+  hanya garis cokelat + 80 halte; "Semua rute" → kembali semua garis +
+  329 halte; ganti patokan me-reset filter ke "ALL". Hitungan "N halte di
+  peta" ikut berubah (berasal dari `stops.length`).
+- `halteMapStops`/`halteMapLines` menerima parameter `filterRoute`
+  (opsional; "ALL"/kosong/tidak dikenal = semua rute seperti sekarang);
+  memo `refStopStops`/`refStopLines` tambah dep `filterRoute`. Dropdown
+  "Arah jalan"/"Arah" sengaja tidak ikut memfilter garis (keputusan Q3).
+- Verifikasi: Vitest 232/232, tsc bersih; Playwright koridor 22/22,
+  fallback peta 13/13, halte-rute 27/27, keyboard 34/34, filter garis
+  rute 11/11.
 
 ## v1.9.2 — perbaikan desain Gelombang 2: umpan balik, struktur & kebersihan (5 Des 2026)
 
