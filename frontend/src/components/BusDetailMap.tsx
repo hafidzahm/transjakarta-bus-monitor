@@ -20,6 +20,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
 import type { BusRecord } from "../lib/bus";
+import { contrastRatio, fgForBg, hexToCss } from "../lib/bus";
 import { stopCardInfo, type StopCardInfo, type UpcomingStop } from "../lib/busDetail";
 import { candidateStyleValue, isStyleFetchError, styleCandidates, type AppTheme } from "../lib/mapStyle";
 import { decodePolyline, straightLineCoords, type LngLat } from "../lib/polyline";
@@ -221,7 +222,13 @@ export function BusDetailMap({ bus, theme, upcoming, refCode, now, onShowInList 
     [detail, bus.nextStop, bus.prevStop, bus.tripHead, bus.tripId],
   );
   const line = useMemo(() => lineForDirection(chosen?.direction ?? null), [chosen]);
-  const routeColor = bus.routeColor ? "#" + String(bus.routeColor).replace("#", "") : "#2f7de1";
+  const routeColor = bus.routeColor ? "#" + String(bus.routeColor).replace("#", "") : "#1d5cb8";
+  // Warna teks marker: dari data bila kontrasnya lolos 4,5:1, bila tidak
+  // dihitung ulang dari bg (C2 — dulu CSS memaksa putih apa pun warnanya).
+  // Fallback bg #1d5cb8 (putih 6,41:1) menggantikan #2f7de1 (putih 4,08:1).
+  const routeTextRaw = bus.routeTextColor ? hexToCss(bus.routeTextColor) : "";
+  const routeFg =
+    routeTextRaw && contrastRatio(routeTextRaw, routeColor) >= 4.5 ? routeTextRaw : fgForBg(routeColor);
 
   // v1.7.0 — info kartu halte terpilih; null bila halte tidak lagi
   // cocok dengan arah saat ini (kartu tidak dirender).
@@ -511,13 +518,14 @@ export function BusDetailMap({ bus, theme, upcoming, refCode, now, onShowInList 
         const node = el.getElement?.();
         if (node) {
           node.style.background = routeColor;
+          node.style.color = routeFg;
           node.innerHTML = `<span style="transform: rotate(${bus.bearing ?? 0}deg); display: inline-block;">▲</span><span>${bus.route || "?"}</span>`;
         }
       } catch {
         /* abaikan */
       }
     })();
-  }, [mapReady, bus.lat, bus.lon, bus.bearing, bus.route, routeColor]);
+  }, [mapReady, bus.lat, bus.lon, bus.bearing, bus.route, routeColor, routeFg]);
 
   const centerOnBus = () => {
     const map = mapRef.current;
