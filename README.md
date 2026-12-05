@@ -1,8 +1,28 @@
-# Monitor Bus TJ — React (FE) + NestJS (BE) — v1.9.0
+# Monitor Bus TJ — React (FE) + NestJS (BE) — v1.9.1
 
 Port halaman tunggal `mqtt-live-7b-browser.html` (v13.26) menjadi aplikasi
 terpisah: frontend React + Vite + TypeScript, backend NestJS + TypeScript.
 **File HTML lama tidak diubah** — proyek ini hidup berdampingan dengannya.
+
+## v1.9.1 — perbaikan desain Gelombang 1: kontras & keyboard (5 Des 2026)
+
+- Fase 1 (Critical): helper kontras WCAG `fgForBg` — 8 rute terang (6, 6A,
+  6B, 6V, 9, 9A, 9C, 9D) kini berteks hitam (≥4,5:1); 7B tetap putih
+  (5,31:1); warna teks dari pesan live hanya dipakai bila lolos kontras,
+  termasuk marker bus di peta (LiveMap + Detail Bus); fallback marker
+  `#1d5cb8` (putih 6,41:1).
+- Fase 2 (High): tombol primer memakai token baru `--color-btn-primary`
+  `#1d5cb8` (putih 6,41:1, `--color-primary` tidak diubah); legenda halte
+  memakai token `--color-stop` (gelap `#6ea8fe`, terang `#155e9c`); badge
+  pink berteks `#111111` (7,13:1); dot koneksi hijau/kuning memakai token
+  `--color-live`/`--color-stale`.
+- Fase 3: outline fokus biru (`--color-accent` gelap `#60a5fa`, terang
+  `#1d5cb8`); baris tabel bisa dijangkau keyboard (role button + Enter/
+  Spasi) dan semua `<th>` punya `scope="col"`; slide carousel tersembunyi
+  tidak lagi bisa di-Tab (`visibility: hidden`); dot koneksi 44×44 px;
+  ketiga dropdown pencarian jadi listbox lengkap (panah + Enter +
+  `aria-activedescendant`); label "Koridor:" terasosiasi ke input,
+  placeholder pencarian halte, ikon dekoratif `aria-hidden`.
 
 ## v1.9.0 — slide Koridor + 220 halte koridor 1–13 di pencarian (4 Des 2026)
 
