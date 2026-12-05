@@ -410,6 +410,8 @@ body {
 .bus-detail-box-label { font-size: var(--font-size-xs); font-weight: 600; color: var(--color-neutral-700); margin-bottom: 4px; }
 .bus-detail-box-value { font-weight: 700; overflow-wrap: break-word; }
 .bus-detail-section { margin: var(--space-sm) 0 4px; }
+/* v1.9.2 (M12, #12) — baris trip + sumber arah di Detail Bus. */
+.bus-detail-trip { margin-bottom: var(--space-sm); }
 .bus-detail-list { display: flex; flex-direction: column; gap: var(--space-sm); margin: var(--space-sm) 0; }
 .bus-detail-row {
   display: flex; justify-content: space-between; align-items: center; gap: 8px; min-width: 0;
