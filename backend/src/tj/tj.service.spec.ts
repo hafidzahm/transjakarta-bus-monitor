@@ -124,18 +124,18 @@ describe("TjService", () => {
     const okFetch = stubFetch((url) => {
       if (url.endsWith("/v1/auth/login/guest")) return { status: 200, body: { token: "T" } };
       if (url.endsWith("/v1/settings/api/config/mqtt_url"))
-        return { status: 200, body: { properties: { url: "***REMOVED***" } } };
+        return { status: 200, body: { properties: { url: "wss://broker.test/mqtt" } } };
       return { status: 404, body: {} };
     });
     global.fetch = okFetch as any;
     await expect(new TjService().getBrokerUrl()).resolves.toEqual({
-      broker: "***REMOVED***",
+      broker: "wss://broker.test/mqtt",
       source: "config",
     });
     const badFetch = stubFetch(() => ({ status: 500, body: {} }));
     global.fetch = badFetch as any;
     await expect(new TjService().getBrokerUrl()).resolves.toEqual({
-      broker: "***REMOVED***",
+      broker: "wss://broker.test/mqtt",
       source: "fallback",
     });
   });
