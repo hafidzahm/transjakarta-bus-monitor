@@ -672,9 +672,13 @@ export function BusDetailMap({ bus, theme, upcoming, refCode, now, onShowInList,
     }
   };
 
+  // v1.9.6 (#22) — caption garis rute HANYA untuk fallback yang jujur
+  // (garis lurus / rute tidak tersedia / arah tidak dapat dipastikan).
+  // Varian polyline ("Garis rute: ... · sumber /v2/route") dihapus:
+  // garisnya sudah terlihat di peta, caption-nya coretan hijau.
   const sourceLabel =
     line.source === "polyline"
-      ? `Garis rute: ${chosen ? directionLabel(chosen.direction!) : ""} · sumber /v2/route`
+      ? null
       : line.source === "straight"
         ? "Garis lurus antar halte (polyline rute tidak tersedia) — bentuk jalan sebenarnya bisa berbeda."
         : routeState === "no-route"
@@ -700,7 +704,7 @@ export function BusDetailMap({ bus, theme, upcoming, refCode, now, onShowInList,
             <button type="button" className="btn" onClick={centerOnBus} disabled={bus.lat === undefined || bus.lon === undefined}>
               Pusatkan ke bus
             </button>
-            <span className="small live-map-count">{sourceLabel}</span>
+            {sourceLabel && <span className="small live-map-count">{sourceLabel}</span>}
           </div>
           {cardInfo && (
             <BusDetailStopCard

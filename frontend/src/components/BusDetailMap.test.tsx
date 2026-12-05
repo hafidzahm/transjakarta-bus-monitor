@@ -111,13 +111,13 @@ describe("BusDetailMap (komponen)", () => {
     vi.clearAllMocks();
   });
 
-  it("memuat peta rute dulu, lalu label sumber /v2/route + arah inbound", async () => {
+  it("memuat peta rute dulu; caption garis rute polyline tidak lagi tampil (v1.9.6, #22)", async () => {
     mockedRoute.mockResolvedValue({ route: { route_short_name: "7B" }, inbound: detail7B(true).directions[0], outbound: detail7B(true).directions[1] } as never);
     render(<BusDetailMap bus={bus({})} theme="dark" upcoming={[]} refCode="H00123P" now={1000} />);
     expect(screen.getByText("Memuat peta rute…")).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByText(/Garis rute: Inbound/)).toBeInTheDocument());
-    expect(screen.getByText(/sumber \/v2\/route/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Pusatkan ke bus" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Pusatkan ke bus" })).toBeInTheDocument());
+    expect(screen.queryByText(/Garis rute:/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/sumber \/v2\/route/)).not.toBeInTheDocument();
   });
 
   it("polyline kosong -> label garis lurus yang jujur", async () => {

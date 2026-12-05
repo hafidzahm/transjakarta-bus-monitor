@@ -124,20 +124,10 @@ describe("BusDetail (v1.4.0)", () => {
   });
 });
 
-describe("BusDetail trip + sumber arah (v1.9.2, M12, #12)", () => {
-  it("trip + sumber keyakinan tampil bila diberikan", () => {
+describe("BusDetail trip (v1.9.6, #22 — baris Trip dihapus)", () => {
+  it("baris Trip tidak lagi tampil meski dirTripId/dirConfidence diberikan", () => {
     render(
       <BusDetail bus={bus({})} now={NOW} refStop={REF} stopName={stopName} stopListType={() => undefined} dirTripId="7B-R04" dirConfidence="dari urutan halte rute" theme="dark" onBack={() => {}} />,
-    );
-    expect(screen.getByText("Trip 7B-R04 · Arah dari urutan halte rute")).toBeInTheDocument();
-  });
-  it("hanya trip bila sumber tidak ada; tidak ada baris bila keduanya null", () => {
-    const { rerender } = render(
-      <BusDetail bus={bus({})} now={NOW} refStop={REF} stopName={stopName} stopListType={() => undefined} dirTripId="7B-R04" theme="dark" onBack={() => {}} />,
-    );
-    expect(screen.getByText("Trip 7B-R04")).toBeInTheDocument();
-    rerender(
-      <BusDetail bus={bus({})} now={NOW} refStop={REF} stopName={stopName} stopListType={() => undefined} theme="dark" onBack={() => {}} />,
     );
     expect(screen.queryByText(/Trip /)).not.toBeInTheDocument();
   });
