@@ -96,6 +96,7 @@ function webglAvailable(): boolean {
 
 type MapEvent = {
   features?: Array<{ properties?: Record<string, unknown> }>;
+  point?: [number, number];
   error?: { message?: string };
 };
 
@@ -109,7 +110,9 @@ type MapLibreMap = {
   removeLayer: (id: string) => void;
   removeSource: (id: string) => void;
   setStyle: (s: string | object) => void;
+  queryRenderedFeatures: (point: [number, number], opts?: { layers?: string[] }) => unknown[];
   flyTo: (o: unknown) => void;
+  easeTo: (o: unknown) => void;
   fitBounds: (b: unknown, o?: unknown) => void;
   remove: () => void;
   getCanvas: () => { style: Record<string, string> };
@@ -290,6 +293,17 @@ export function BusDetailMap({ bus, theme, upcoming, refCode, now, onShowInList 
         // transparan "detail-stops-hit" dibuat di effect garis; handler
         // boleh didaftarkan sebelum layer ada (dicocokkan per id).
         m.on("click", "detail-stops-hit", (e) => {
+          // v1.9.2 (M14) — bila titik ketuk juga mengenai lingkaran
+          // cluster, biarkan handler cluster yang jalan (zoom in);
+          // kartu halte tidak ikut terbuka (aksi ganda).
+          if (e.point) {
+            try {
+              const atCluster = m.queryRenderedFeatures(e.point, { layers: ["detail-stops-cluster"] });
+              if (atCluster.length > 0) return;
+            } catch {
+              /* abaikan — lanjut buka kartu */
+            }
+          }
           const props = e.features?.[0]?.properties;
           const code = props?.code !== undefined && props.code !== null ? String(props.code) : "";
           const index = props?.index !== undefined ? Number(props.index) : NaN;
@@ -299,6 +313,37 @@ export function BusDetailMap({ bus, theme, upcoming, refCode, now, onShowInList 
           m.getCanvas().style.cursor = "pointer";
         });
         m.on("mouseleave", "detail-stops-hit", () => {
+          m.getCanvas().style.cursor = "";
+        });
+        // v1.9.2 (M14) — ketuk cluster = zoom in ke gugusan (Q5 disetujui:
+        // ketuk cluster zoom in, ketuk dot tetap buka kartu halte).
+        // MapLibre 6.x: getClusterExpansionZoom mengembalikan Promise
+        // (bukan callback ala Mapbox lama). Didaftarkan juga pada layer
+        // angka cluster, supaya ketuk tepat pada angka tetap zoom.
+        const zoomToCluster = (e: { features?: { properties?: Record<string, unknown>; geometry?: { coordinates?: [number, number] } }[] }) => {
+          const f = e.features && e.features[0];
+          const clusterId = f?.properties?.cluster_id as number | undefined;
+          const coords = f?.geometry?.coordinates;
+          if (clusterId === undefined || !coords) return;
+          const src = m.getSource("detail-stops-src") as unknown as
+            | { getClusterExpansionZoom: (id: number) => Promise<number> }
+            | undefined;
+          src
+            ?.getClusterExpansionZoom(clusterId)
+            .then((zoom) => {
+              if (typeof zoom !== "number") return;
+              m.easeTo({ center: coords, zoom });
+            })
+            .catch(() => {
+              /* abaikan — cluster tetap terlihat, zoom tidak berubah */
+            });
+        };
+        m.on("click", "detail-stops-cluster", zoomToCluster);
+        m.on("click", "detail-stops-cluster-count", zoomToCluster);
+        m.on("mouseenter", "detail-stops-cluster", () => {
+          m.getCanvas().style.cursor = "pointer";
+        });
+        m.on("mouseleave", "detail-stops-cluster", () => {
           m.getCanvas().style.cursor = "";
         });
         m.on("load", () => {
@@ -362,7 +407,7 @@ export function BusDetailMap({ bus, theme, upcoming, refCode, now, onShowInList 
         const ml = await import("maplibre-gl");
         if (!mapRef.current) return;
         // Hapus layer lama bila ada (ganti arah / ganti tema).
-        for (const id of ["detail-route-line", "detail-stops", "detail-stops-hit"]) {
+        for (const id of ["detail-route-line", "detail-stops", "detail-stops-hit", "detail-stops-cluster", "detail-stops-cluster-count"]) {
           try {
             if (map.getLayer(id)) map.removeLayer(id);
           } catch {
@@ -391,6 +436,13 @@ export function BusDetailMap({ bus, theme, upcoming, refCode, now, onShowInList 
         if (stops.length) {
           map.addSource("detail-stops-src", {
             type: "geojson",
+            // v1.9.2 (M14) — clustering: dot bertumpuk digabung jadi cluster
+            // di zoom fit; radius 30 (lebih kecil dari LiveMap 40 karena
+            // peta detail lebih kecil), pecah di zoom >14. Semua halte
+            // tetap ada di source — BUKAN penyaringan (bukan opsi A).
+            cluster: true,
+            clusterRadius: 30,
+            clusterMaxZoom: 14,
             data: {
               type: "FeatureCollection",
               // v1.7.0 — feature membawa kode + indeks (identitas klik;
@@ -406,6 +458,8 @@ export function BusDetailMap({ bus, theme, upcoming, refCode, now, onShowInList 
             id: "detail-stops",
             type: "circle",
             source: "detail-stops-src",
+            // Hanya titik yang TIDAK tergabung di cluster.
+            filter: ["!", ["has", "point_count"]],
             paint: {
               "circle-radius": 5,
               "circle-color": "#ffffff",
@@ -415,11 +469,39 @@ export function BusDetailMap({ bus, theme, upcoming, refCode, now, onShowInList 
           });
           // v1.7.0 — layer sentuh transparan (radius 14) supaya titik
           // halte gampang diketuk di HP; klik ditangani di init effect.
+          // v1.9.2 — filter yang sama: ketuk cluster tidak boleh membuka
+          // kartu halte (cluster punya handler zoom-nya sendiri).
           map.addLayer({
             id: "detail-stops-hit",
             type: "circle",
             source: "detail-stops-src",
+            filter: ["!", ["has", "point_count"]],
             paint: { "circle-radius": 14, "circle-color": "#ffffff", "circle-opacity": 0 },
+          });
+          // v1.9.2 (M14) — cluster: isi warna rute (identitas rute terjaga),
+          // angka pakai fgForBg(routeColor) supaya kontras ≥4,5:1 (Wave 1).
+          map.addLayer({
+            id: "detail-stops-cluster",
+            type: "circle",
+            source: "detail-stops-src",
+            filter: ["has", "point_count"],
+            paint: {
+              "circle-radius": ["step", ["get", "point_count"], 14, 10, 18, 30, 24],
+              "circle-color": routeColor,
+              "circle-stroke-color": "#ffffff",
+              "circle-stroke-width": 2,
+            },
+          });
+          map.addLayer({
+            id: "detail-stops-cluster-count",
+            type: "symbol",
+            source: "detail-stops-src",
+            filter: ["has", "point_count"],
+            layout: {
+              "text-field": ["get", "point_count_abbreviated"],
+              "text-size": 12,
+            },
+            paint: { "text-color": fgForBg(routeColor) },
           });
         }
         // Fit sekali saat garis pertama kali tampil.
