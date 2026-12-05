@@ -6,3 +6,7 @@ android/assets/www/
 *.apk.idsig
 *.keystore
 .DS_Store
+# Env var lokal (nilai konfigurasi TJ) — tidak pernah di-commit.
+# .env.example tetap terlacak (hanya nama key, tanpa nilai).
+.env
+.env.local
