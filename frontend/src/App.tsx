@@ -58,6 +58,7 @@ import { RouteSearch } from "./components/RouteSearch";
 import { CorridorPicker } from "./components/CorridorPicker";
 import { corridorCenter, corridorLong, corridorRouteLines, corridorStops, halteMapLines, halteMapStops } from "./lib/corridors";
 import { resolveInitialView } from "./lib/viewMode";
+import { detailStateOf, pushHistoryState, replaceHistoryState } from "./lib/detailHistory";
 import { SearchCarousel } from "./components/SearchCarousel";
 
 
@@ -1288,9 +1289,21 @@ export function App() {
   // detail TIDAK menyentuh state daftar/filter/mode sama sekali.
   const [selectedBodyNo, setSelectedBodyNo] = useState<string | null>(null);
   const [detailSnapshot, setDetailSnapshot] = useState<BusRecord | null>(null);
+  // v1.9.5 (#21) — entri history untuk Detail Bus (tombol back HP):
+  // buka Detail -> pushState { tjDetail }; popstate -> tutup Detail.
+  // Ref (bukan state) supaya handler popstate tidak stale dan jalur
+  // tutup tahu ada berapa entri yang harus di-pop.
+  const detailHistoryRef = useRef(false); // entry Detail ada di stack?
+  const detailStopCardEntryRef = useRef(false); // entry kartu halte ada? (diisi Job 1.3)
+  const selectedBodyNoRef = useRef<string | null>(null);
   const openDetail = useCallback((b: BusRecord) => {
+    const bodyNo = b.bodyNo || b.id;
     setDetailSnapshot(b);
-    setSelectedBodyNo(b.bodyNo || b.id);
+    selectedBodyNoRef.current = bodyNo;
+    setSelectedBodyNo(bodyNo);
+    // Satu entry history per Detail (replace bila sudah ada, jangan push kedua).
+    if (detailHistoryRef.current) replaceHistoryState({ tjDetail: bodyNo });
+    else detailHistoryRef.current = pushHistoryState({ tjDetail: bodyNo });
   }, []);
   const closeDetail = useCallback(() => {
     setSelectedBodyNo(null);
@@ -1303,6 +1316,25 @@ export function App() {
     setSelectedBodyNo(null);
     setDetailSnapshot(null);
     setDevMode(true);
+  }, []);
+  // v1.9.5 (#21) — tombol back HP/browser di Detail Bus: popstate
+  // menutup Detail (tanpa history.back() — kita sudah sedang kembali).
+  // Bila state baru masih entry Detail bus ini, yang di-pop adalah
+  // kartu halte — Detail tetap terbuka, kartu ditutup handler-nya sendiri.
+  useEffect(() => {
+    const h = (e: PopStateEvent) => {
+      const bodyNo = selectedBodyNoRef.current;
+      if (!bodyNo) return;
+      const st = detailStateOf(e.state);
+      if (st && st.tjDetail === bodyNo) return;
+      detailHistoryRef.current = false;
+      detailStopCardEntryRef.current = false;
+      selectedBodyNoRef.current = null;
+      setSelectedBodyNo(null);
+      setDetailSnapshot(null);
+    };
+    window.addEventListener("popstate", h);
+    return () => window.removeEventListener("popstate", h);
   }, []);
   // Kamus kode -> nama untuk daftar kedatangan detail: daftar halte
   // yang sama yang sudah dipakai aplikasi (seed + tambahan dari API).
