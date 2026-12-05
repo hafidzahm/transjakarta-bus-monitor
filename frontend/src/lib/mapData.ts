@@ -4,9 +4,12 @@
 // Daftar, jadi angka di peta persis sama dengan di daftar.
 import type { SeedStop } from "../data/seeds";
 import {
+  contrastRatio,
   distToRef,
   etaCell,
   etaRef,
+  fgForBg,
+  hexToCss,
   type BusRecord,
   type EtaCell,
   type StopRef,
@@ -49,7 +52,11 @@ export interface StopGeoJSON {
 
 function routeColorOf(b: BusRecord): { bg: string; fg: string } {
   const bg = b.routeColor ? "#" + String(b.routeColor).replace("#", "") : "#2f7de1";
-  const fg = b.routeTextColor ? "#" + String(b.routeTextColor).replace("#", "") : "#ffffff";
+  const tRaw = b.routeTextColor ? "#" + String(b.routeTextColor).replace("#", "") : "";
+  const t = tRaw ? hexToCss(tRaw) : "";
+  // Warna teks dari pesan live hanya dipakai bila kontrasnya lolos 4,5:1;
+  // bila tidak, hitung ulang dari bg (C1).
+  const fg = t && contrastRatio(t, bg) >= 4.5 ? t : fgForBg(bg);
   return { bg, fg };
 }
 

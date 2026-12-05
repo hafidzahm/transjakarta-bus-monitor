@@ -5044,12 +5044,12 @@ export const ROUTE_INFO: Record<string, RouteInfo> = {
   "6": {
     "long": "Ragunan - Galunggung",
     "color": "1BAC47",
-    "text": "FFFFFF"
+    "text": "000000"
   },
   "9": {
     "long": "Pinang Ranti - Pluit",
     "color": "45A49E",
-    "text": "FFFFFF"
+    "text": "000000"
   },
   "13": {
     "long": "Ciledug - Tegal Mampang",
@@ -5064,12 +5064,12 @@ export const ROUTE_INFO: Record<string, RouteInfo> = {
   "6A": {
     "long": "Ragunan - Balai Kota via Kuningan",
     "color": "1BAC47",
-    "text": "FFFFFF"
+    "text": "000000"
   },
   "6B": {
     "long": "Ragunan - Balai Kota via Semanggi",
     "color": "1BAC47",
-    "text": "FFFFFF"
+    "text": "000000"
   },
   "6H": {
     "long": "Senen - Lebak Bulus",
@@ -5084,7 +5084,7 @@ export const ROUTE_INFO: Record<string, RouteInfo> = {
   "6V": {
     "long": "Ragunan - Senayan Bank Jakarta",
     "color": "1BAC47",
-    "text": "FFFFFF"
+    "text": "000000"
   },
   "7B": {
     "long": "Kampung Rambutan - Blok M",
@@ -5129,7 +5129,7 @@ export const ROUTE_INFO: Record<string, RouteInfo> = {
   "9C": {
     "long": "Pinang Ranti - Bundaran Senayan",
     "color": "45A49E",
-    "text": "FFFFFF"
+    "text": "000000"
   },
   "JAK.43B": {
     "long": "Tongtek - Tebet Eco Park (TEP) - Cililitan",
@@ -5144,7 +5144,7 @@ export const ROUTE_INFO: Record<string, RouteInfo> = {
   "9D": {
     "long": "Pasar Minggu - Tanah Abang",
     "color": "66A4A0",
-    "text": "FFFFFF"
+    "text": "000000"
   },
   "1C": {
     "long": "Pesanggrahan - Blok M",
@@ -5199,7 +5199,7 @@ export const ROUTE_INFO: Record<string, RouteInfo> = {
   "9A": {
     "long": "Cililitan - Grogol",
     "color": "45A49E",
-    "text": "FFFFFF"
+    "text": "000000"
   },
   "B13": {
     "long": "Summarecon Bekasi - Blok M",
