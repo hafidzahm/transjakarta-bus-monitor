@@ -104,7 +104,13 @@ body {
   background: var(--color-neutral-50);
 }
 
-.app { max-width: 1280px; margin: 0 auto; padding: var(--space-md); }
+.app { max-width: 1280px; margin: 0 auto; padding: var(--space-md); display: flex; flex-direction: column; }
+/* v1.9.2 (M13, #13) — urutan heading benar tanpa mengubah tampilan:
+   .hero (h1) di DOM sebelum <main> (h2), tapi secara visual tetap di
+   bawah daftar bus (order). .skip-link absolute, tidak ikut flex. */
+.app > main { order: 1; }
+.app > .hero { order: 2; }
+.app > footer { order: 3; }
 
 .skip-link {
   position: absolute; left: -9999px; top: 0;
