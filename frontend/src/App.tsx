@@ -2126,13 +2126,9 @@ export function App() {
       </main>
 
       <footer className="small">
-        {/* v1.9.2 (L5, #13) — footer dipangkas ke pernyataan kejujuran
-            (disetujui Abdul, Q6): "v13.26" dan URL broker pindah ke
-            panel Mode developer; rincian sumber ETA tetap ada di tiap
-            kartu bus. */}
-        Data live dari MQTT Transjakarta · Estimasi selalu berlabel sumber.
-        <br />
-        Versi aplikasi: v1.9.5 (tombol back HP di Detail Bus).
+        {/* v1.9.6 (#22) — dua baris footer ("Data live..." + "Versi
+            aplikasi...") dihapus; footer kini hanya tombol Mode
+            terang + Mode developer. */}
         {/* v1.2.14 — tombol Mode developer pindah ke paling bawah,
             atas klarifikasi Abdul 20:11 WIB ("tombol modenya
             maksudku"): tombol ini yang dipindah, bukan panelnya
