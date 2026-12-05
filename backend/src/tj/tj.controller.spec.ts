@@ -5,7 +5,7 @@ import { TjService } from "./tj.service";
 describe("TjController", () => {
   let controller: TjController;
   const fake = {
-    getBrokerUrl: jest.fn().mockResolvedValue({ broker: "wss://mqtt.tj.co.id:8084/mqtt", source: "fallback" }),
+    getBrokerUrl: jest.fn().mockResolvedValue({ broker: "wss://broker.test/mqtt", source: "fallback" }),
     getSeeds: jest.fn().mockReturnValue({ stops: [], routes: {} }),
     getTopics: jest.fn().mockResolvedValue({ topics: ["/mobile_armada/+/7B/#"], source: "route-fallback" }),
     getStop: jest.fn().mockResolvedValue({ stop_id: "G00272" }),
@@ -29,7 +29,7 @@ describe("TjController", () => {
 
   it("GET /api/config meneruskan broker dari service", async () => {
     await expect(controller.config()).resolves.toEqual({
-      broker: "wss://mqtt.tj.co.id:8084/mqtt",
+      broker: "wss://broker.test/mqtt",
       source: "fallback",
     });
   });
