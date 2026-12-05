@@ -1949,7 +1949,7 @@ export function App() {
         pesan live), ETA live dari pesan, perkiraan kecepatan, atau perkiraan jadwal — bukan ETA live bila bukan dari pesan
         live. Halaman HTML v13.26 tidak diubah oleh proyek ini.
         <br />
-        Versi aplikasi: v1.9.0 (slide Koridor + 220 halte koridor 1–13 di pencarian).
+        Versi aplikasi: v1.9.1 (perbaikan desain Gelombang 1: kontras &amp; keyboard).
         {/* v1.2.14 — tombol Mode developer pindah ke paling bawah,
             atas klarifikasi Abdul 20:11 WIB ("tombol modenya
             maksudku"): tombol ini yang dipindah, bukan panelnya
