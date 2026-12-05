@@ -241,7 +241,7 @@ body {
 }
 .route-badge-plain { background: var(--color-neutral-200); color: var(--color-neutral-900); }
 .bus-pink-badge {
-  display: inline-block; background: var(--color-pink); color: #fff;
+  display: inline-block; background: var(--color-pink); color: #111111;
   border-radius: 6px; padding: 1px 7px; margin-left: 4px;
   font-size: 12px; font-weight: 700;
 }
