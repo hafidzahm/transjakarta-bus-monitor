@@ -1,4 +1,4 @@
-import { etaCell, isPinkBus, type BusRecord, type StopRef } from "../lib/bus";
+import { etaCell, etaSrcAge, isPinkBus, type BusRecord, type StopRef } from "../lib/bus";
 import { nextStopEta } from "../lib/routeMode";
 import { routeBadge, routeColors, stopTypeOf } from "./busCells";
 import { StopIcon } from "./StopIcon";
@@ -72,14 +72,17 @@ function etaMain(b: BusRecord, ref: StopRef, now: number, routeMode = false) {
   );
 }
 
+// v1.9.2 (M10, #12) — baris sumber ETA ditempel umur data saat pesan
+// basi (>15 detik): "ETA server (dari pesan live) · 20 detik lalu".
+// Saat segar, sumber tampil apa adanya. Format ETA TIDAK berubah.
 function etaSrc(b: BusRecord, ref: StopRef, now: number, routeMode = false): string | null {
   if (routeMode) {
     const c = nextStopEta(b, now);
-    if (c.display === "minutes" || c.display === "clockOnly") return c.src || null;
+    if (c.display === "minutes" || c.display === "clockOnly") return etaSrcAge(c.src || null, b.tsMs, now);
     return null;
   }
   const c = etaCell(b, ref, now);
-  if (c.display === "minutes" || c.display === "clockOnly") return c.src || null;
+  if (c.display === "minutes" || c.display === "clockOnly") return etaSrcAge(c.src || null, b.tsMs, now);
   return null;
 }
 
