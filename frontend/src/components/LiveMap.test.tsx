@@ -2,12 +2,13 @@
 // Peta MapLibre-nya sendiri tidak diuji di jsdom (tanpa WebGL —
 // komponen menampilkan pesan error, bukan crash; init peta
 // diverifikasi lewat Playwright di Chromium). Yang diuji di sini:
-// tombol follow + entri legenda "Lokasi saya" hilang di mode
-// patokan, tetap ada di mode semua-bus; wrapper ringkas embedded-map.
+// tombol follow + "Lokasi saya" hilang di mode patokan, tetap ada di
+// mode semua-bus; wrapper ringkas embedded-map. v1.9.6 (#22): legenda
+// peta + baris jumlah "X bus · Y halte di peta" dihapus (semua scope).
 // v1.9.0 — scope "corridor" sama: tanpa follow/Lokasi saya, tanpa
-// "Jadikan patokan" (diuji di sini), label "Pusatkan ke Koridor N"
-// + legenda "Koridor N" (tanpa awalan "Patokan:"). Scope "route"
-// (issue #4) sama seperti koridor dengan patokan semu "Rute {kode}".
+// "Jadikan patokan" (diuji di sini), label "Pusatkan ke Koridor N".
+// Scope "route" (issue #4) sama seperti koridor dengan patokan semu
+// "Rute {kode}".
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { LiveMap } from "./LiveMap";
@@ -76,15 +77,16 @@ describe("LiveMap scope refStop (v1.8.0)", () => {
     expect(screen.queryByText("Lokasi saya")).toBeNull();
     expect(screen.getByText("Pusatkan ke Mampang Prapatan")).toBeTruthy();
     expect(container.querySelector(".embedded-map")).toBeTruthy();
-    expect(screen.getByText(/1 bus · 1 halte di peta/)).toBeTruthy();
+    // v1.9.6 (#22): baris jumlah "X bus · Y halte di peta" dihapus.
+    expect(screen.queryByText(/halte di peta/)).toBeNull();
   });
-  it("mode semua-bus: tombol Lokasi saya + legenda tetap ada, tanpa wrapper ringkas", () => {
+  it("mode semua-bus: tombol Lokasi saya ada (legenda dihapus v1.9.6, #22), tanpa wrapper ringkas", () => {
     const { container } = renderMap("all");
-    // L3: emoji 📍 di tombol kini aria-hidden — teks "Lokasi saya" ada di
-    // tombol DAN di entri legenda (dulu tombol tidak terhitung karena
-    // emoji ikut dalam teksnya), jadi keduanya dicari eksplisit.
+    // L3: emoji 📍 di tombol kini aria-hidden. v1.9.6 (#22): legenda
+    // dihapus, jadi teks "Lokasi saya" hanya ada di tombol (dulu 2:
+    // tombol + entri legenda).
     expect(screen.getByRole("button", { name: "Lokasi saya" })).toBeTruthy();
-    expect(screen.getAllByText("Lokasi saya")).toHaveLength(2);
+    expect(screen.getAllByText("Lokasi saya")).toHaveLength(1);
     expect(container.querySelector(".embedded-map")).toBeNull();
   });
 });
@@ -94,10 +96,12 @@ describe("LiveMap scope corridor (v1.9.0)", () => {
     const { container } = renderMap("corridor");
     expect(screen.queryByText("Lokasi saya")).toBeNull();
     expect(screen.getByText("Pusatkan ke Koridor 6")).toBeTruthy();
-    expect(screen.getByText("Koridor 6")).toBeTruthy();
     expect(screen.queryByText(/Patokan:/)).toBeNull();
     expect(container.querySelector(".embedded-map")).toBeTruthy();
-    expect(screen.getByText(/1 bus · 2 halte di peta/)).toBeTruthy();
+    // v1.9.6 (#22): baris jumlah "X bus · Y halte di peta" dihapus.
+    expect(screen.queryByText(/halte di peta/)).toBeNull();
+    // v1.9.6 (#22): legenda dihapus — "Koridor 6" kini hanya ada di tombol Pusatkan.
+    expect(container.querySelector(".live-map-legend")).toBeNull();
   });
 });
 
@@ -106,10 +110,12 @@ describe("LiveMap scope route (v1.9.0, issue #4)", () => {
     const { container } = renderMap("route");
     expect(screen.queryByText("Lokasi saya")).toBeNull();
     expect(screen.getByText("Pusatkan ke Rute 6K")).toBeTruthy();
-    expect(screen.getByText("Rute 6K")).toBeTruthy();
     expect(screen.queryByText(/Patokan:/)).toBeNull();
     expect(container.querySelector(".embedded-map")).toBeTruthy();
-    expect(screen.getByText(/1 bus · 2 halte di peta/)).toBeTruthy();
+    // v1.9.6 (#22): baris jumlah "X bus · Y halte di peta" dihapus.
+    expect(screen.queryByText(/halte di peta/)).toBeNull();
+    // v1.9.6 (#22): legenda dihapus — "Rute 6K" kini hanya ada di tombol Pusatkan.
+    expect(container.querySelector(".live-map-legend")).toBeNull();
   });
 });
 
@@ -124,8 +130,11 @@ describe("LiveMap banner error + tombol Coba lagi (v1.9.0 revisi 5 Des 2026)", (
     fireEvent.click(btn);
     expect(screen.getByText(/Peta tidak termuat/)).toBeTruthy();
   });
-  it("atribusi default tetap OpenFreeMap", () => {
+  // v1.9.6 (#22): teks atribusi basemap dihapus dari LiveMap (atribusi
+  // tetap tersedia lewat kontrol "i" MapLibre, bukan teks di bawah peta).
+  it("teks atribusi basemap tidak lagi tampil", () => {
     renderMap("refStop");
-    expect(screen.getByText(/OpenFreeMap/)).toBeTruthy();
+    expect(screen.queryByText(/OpenFreeMap/)).toBeNull();
+    expect(screen.queryByText(/Basemap/)).toBeNull();
   });
 });

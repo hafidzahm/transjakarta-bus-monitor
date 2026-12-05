@@ -54,8 +54,8 @@ import workerCode from "maplibre-gl/dist/maplibre-gl-worker.mjs?raw";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { SeedStop } from "../data/seeds";
 import { ageLabel, contrastRatio, etaCell, fgForBg, hexToCss, type BusRecord, type StopRef } from "../lib/bus";
-import { candidateStyleValue, isStyleFetchError, styleAttribution, styleCandidates, type AppTheme } from "../lib/mapStyle";
-import { countStopsWithoutCoords, nearestBusesForStop, stopsToGeoJSON } from "../lib/mapData";
+import { candidateStyleValue, isStyleFetchError, styleCandidates, type AppTheme } from "../lib/mapStyle";
+import { nearestBusesForStop, stopsToGeoJSON } from "../lib/mapData";
 import { circlePolygon, type MapBounds, type MapViewportReport } from "../lib/mapViewport";
 import { routeLineFeatures } from "../lib/corridors";
 import type { LngLat } from "../lib/polyline";
@@ -180,8 +180,6 @@ export function LiveMap({
   savedRefStop,
   now,
   theme,
-  totalInViewport,
-  mapCap = 300,
   routeLines,
   routeLineColor = "#1BAC47",
   routeLineColors,
@@ -216,7 +214,6 @@ export function LiveMap({
   const styleLoadTimerRef = useRef<number | null>(null);
   const styleLoadedRef = useRef(false);
   const themeRef = useRef(theme);
-  const styleProvider = styleCandidates(theme)[styleIdx]?.provider ?? "OpenFreeMap";
 
   // Penjaga hang: bila style tidak kunjung dimuat dalam 15 detik
   // (fetch menggantung tanpa error — umum di jaringan seluler lemah),
@@ -278,8 +275,6 @@ export function LiveMap({
 
   const selBus = selBusId ? buses.find((b) => b.id === selBusId) || null : null;
   const selStop = selStopCode ? stops.find((s) => s.code === selStopCode) || null : null;
-  const noCoordStops = countStopsWithoutCoords(stops);
-  const totalShown = totalInViewport ?? buses.length;
 
   // Laporkan lokasi saya + status follow ke App (untuk patokan efektif
   // + fetch topik). Follow ikut dilaporkan: lokasi hanya jadi patokan
@@ -739,7 +734,13 @@ export function LiveMap({
   const nearest = selStop ? nearestBusesForStop(selStop, buses, now, 3) : [];
 
   return (
-    <div className={scope !== "all" ? "live-map-wrap embedded-map" : "live-map-wrap"}>
+    // v1.9.6 (#22) — data-stops: jumlah halte yang diterima peta (pengganti
+    // baris jumlah "X bus · Y halte di peta" yang dihapus). Atribut ini
+    // TIDAK tampil di UI; hanya dipakai skrip Playwright untuk
+    // memverifikasi scope/filter peta (koridor/rute/garis) — halte
+    // dirender di canvas MapLibre sehingga jumlahnya tidak bisa
+    // dihitung dari DOM tanpa atribut ini.
+    <div className={scope !== "all" ? "live-map-wrap embedded-map" : "live-map-wrap"} data-stops={stops.length}>
       <div ref={containerRef} className="live-map" role="application" aria-label="Peta live bus dan halte" />
       {mapError && (
         <p className="small live-map-error" role="alert">
@@ -765,24 +766,12 @@ export function LiveMap({
             <span aria-hidden="true">📍</span> {myLocLabel}
           </button>
         )}
-        <span className="small live-map-count">
-          {buses.filter((b) => b.lat !== undefined && b.lon !== undefined).length} bus ·{" "}
-          {stops.length - noCoordStops} halte di peta
-          {totalShown > buses.length ? ` · menampilkan ${buses.length} terdekat dari ${totalShown} bus di area ini (cap ${mapCap})` : ""}
-          {noCoordStops > 0 ? ` · ${noCoordStops} halte tanpa koordinat tidak tampil` : ""}
-        </span>
       </div>
       {myLoc.error && (
         <p className="small live-map-error" role="alert">
           Lokasi saya: {myLoc.error}
         </p>
       )}
-      <div className="small live-map-legend" aria-label="Legenda peta">
-        <span><span className="live-map-legend-bus">▲</span> Bus live (panah = arah jalan)</span>
-        <span><span className="live-map-legend-stop">○</span> Halte</span>
-        <span><span className="live-map-legend-ref">◎</span> {scope === "corridor" || scope === "route" ? refStop.name : `Patokan: ${refStop.name}`}</span>
-        {scope === "all" && <span><span className="live-map-legend-me">●</span> Lokasi saya</span>}
-      </div>
 
       {selBus && (
         <div className="live-map-card" role="dialog" aria-label="Detail singkat bus">
@@ -849,9 +838,6 @@ export function LiveMap({
           )}
         </div>
       )}
-      <span className="small live-map-attr">
-        {styleAttribution(styleProvider)}
-      </span>
     </div>
   );
 }

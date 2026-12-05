@@ -75,14 +75,6 @@ export function isStyleFetchError(msg: string, styleUrl: string | undefined): bo
   return msg.includes(styleUrl);
 }
 
-// Atribusi basemap sesuai provider style yang AKTIF (bukan yang utama).
-export function styleAttribution(provider: MapStyleCandidate["provider"]): string {
-  if (provider === "CARTO") return "Basemap © OpenStreetMap contributors © CARTO.";
-  if (provider === "lokal")
-    return "Peta latar tidak termuat — hanya marker bus/halte & garis rute (gaya lokal).";
-  return "Basemap © OpenStreetMap contributors, style OpenFreeMap (dark/light mengikuti tema aplikasi).";
-}
-
 const THEME_KEY = "tjTheme";
 
 export function loadTheme(): AppTheme {
