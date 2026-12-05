@@ -42,7 +42,7 @@
   --color-on-live: #111111;
 
   /* Tipografi fluid (skill: clamp()). */
-  --font-size-xs: clamp(0.75rem, 0.7rem + 0.25vw, 0.875rem);
+  --font-size-xs: clamp(0.8125rem, 0.8rem + 0.25vw, 0.875rem);
   --font-size-sm: clamp(0.875rem, 0.8rem + 0.375vw, 1rem);
   --font-size-base: clamp(1rem, 0.9rem + 0.5vw, 1.125rem);
   --font-size-lg: clamp(1.25rem, 1.1rem + 0.75vw, 1.5rem);
@@ -351,11 +351,11 @@ body {
    arah membungkus per kata). Lebar kolom ETA jadi selebar labelnya,
    persis "lebarin dikit" yang diminta. */
 .bus-card-eta { text-align: right; display: flex; flex-direction: column; align-items: flex-end; flex: 0 0 auto; min-width: 0; max-width: 58%; }
-.bus-card-eta-label { font-size: var(--font-size-xs); font-weight: 600; max-width: 100%; white-space: nowrap; }
+.bus-card-eta-label { font-size: var(--font-size-sm); font-weight: 600; max-width: 100%; white-space: nowrap; }
 .bus-card-eta-value { font-size: var(--font-size-lg); font-weight: 800; line-height: 1.2; white-space: nowrap; }
 .bus-card-eta-value.bus-card-eta-muted { font-size: var(--font-size-sm); font-weight: 600; color: var(--color-neutral-700); white-space: normal; }
 .bus-card-eta-clock { font-size: var(--font-size-base); white-space: nowrap; }
-.bus-card-eta-src { font-size: var(--font-size-xs); color: var(--color-neutral-700); max-width: 100%; overflow-wrap: break-word; line-height: 1.35; }
+.bus-card-eta-src { font-size: var(--font-size-sm); color: var(--color-neutral-700); max-width: 100%; overflow-wrap: break-word; line-height: 1.35; }
 /* v1.2.3 — baris bawah kartu (rev 2 + rev 3): kiri halte 2 baris, kanan
    sumber ETA dengan ruang sendiri (kotak merah), rata kanan, tidak
    diperebutkan teks halte. */
