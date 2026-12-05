@@ -29,7 +29,7 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     global.fetch = vi.fn(async (url: unknown) => {
       const u = String(url);
       if (u.includes("/api/config"))
-        return { ok: true, status: 200, json: async () => ({ broker: "wss://mqtt.tj.co.id:8084/mqtt", source: "config" }) } as any;
+        return { ok: true, status: 200, json: async () => ({ broker: "wss://broker.test/mqtt", source: "config" }) } as any;
       if (u.includes("/api/topics"))
         return { ok: true, status: 200, json: async () => ({ topics: ["/mobile_armada/+/7B/#"], source: "dynamic" }) } as any;
       return { ok: false, status: 404, json: async () => ({}) } as any;
