@@ -87,7 +87,7 @@ export function CorridorPicker({ selected, onSelect }: CorridorPickerProps) {
 
   return (
     <div>
-      <div className="filter-label">Koridor:</div>
+      <label className="filter-label" htmlFor="corridorSearch">Koridor:</label>
       <div className="ref-combo">
         <div className="ref-row">
           <input

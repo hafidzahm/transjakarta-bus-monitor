@@ -9,6 +9,7 @@ export function StopIcon({ type, title }: { type: string | undefined; title?: st
   return (
     <span
       className="stopicon"
+      aria-hidden="true"
       title={title || (type === "halte" ? "Halte (BRT)" : "Bus Stop")}
       dangerouslySetInnerHTML={{ __html: stopIconSvg(type, clipId) }}
     />
