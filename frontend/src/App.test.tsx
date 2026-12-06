@@ -280,7 +280,7 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     unmount();
   });
 
-  it("v1.10.0 — pesan live di kartu Rencana: tiap leg 2 bus teratas + ETA (bus ke-3 tidak tampil)", async () => {
+  it("v1.10.1 — pesan live di kartu Rencana: tiap leg 3 bus teratas + ETA (bus ke-4 tidak tampil)", async () => {
     const { unmount } = render(<App />);
     expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
     const connectMock = (mqtt as any).connect;
@@ -309,14 +309,18 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     send("BMP-61", "6", { H00123P: 9 }, "H00123P-Mampang Prapatan");
     send("BMP-62", "6", { H00123P: 2 }, "H00123P-Mampang Prapatan");
     send("BMP-63", "6", { H00123P: 5 }, "H00123P-Mampang Prapatan");
+    send("BMP-64", "6", { H00123P: 12 }, "H00123P-Mampang Prapatan");
     send("BMP-6K1", "6K", { H00043P: 7 }, "H00043P-Kuningan");
     // Render throttle 3 detik: ETA leg tampil paling lambat ~3 detik.
     expect(await screen.findByText("2 min", {}, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.getByText("5 min")).toBeInTheDocument();
+    expect(screen.getByText("9 min")).toBeInTheDocument();
     expect(screen.getByText("7 min")).toBeInTheDocument();
+    expect(screen.queryByText("12 min")).toBeNull();
+    expect(screen.getByText("BMP-61")).toBeInTheDocument();
     expect(screen.getByText("BMP-62")).toBeInTheDocument();
     expect(screen.getByText("BMP-63")).toBeInTheDocument();
-    expect(screen.queryByText("BMP-61")).toBeNull();
+    expect(screen.queryByText("BMP-64")).toBeNull();
     expect(screen.getByText("BMP-6K1")).toBeInTheDocument();
     unmount();
   });
