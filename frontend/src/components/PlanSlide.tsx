@@ -14,7 +14,7 @@ import { useState } from "react";
 import { ROUTE_INFO, type SeedStop } from "../data/seeds";
 import { etaCellForMinutes, terminiForRoute, type BusRecord } from "../lib/bus";
 import { nextBusesForLeg } from "../lib/planEta";
-import { newLegId, newPlanId, type PlanLeg, type TravelPlan } from "../lib/plans";
+import { newLegId, newPlanId, sanitizeIcon, type PlanLeg, type TravelPlan } from "../lib/plans";
 import type { RouteDetail } from "../lib/routeDirections";
 import type { RouteSearchItem } from "../lib/routes";
 import { routeBadge } from "./busCells";
@@ -163,7 +163,7 @@ export function PlanSlide({
             onSelect={(stop) =>
               setDraft({
                 ...draft,
-                destination: { stopCode: stop.code, stopName: stop.name },
+                destination: { ...draft.destination, stopCode: stop.code, stopName: stop.name },
               })
             }
             onLookupCode={onLookupCode}
@@ -171,6 +171,25 @@ export function PlanSlide({
             serverSearching={serverSearching}
             showServerSearchButton={false}
           />
+          <div className="ref-row">
+            <label className="filter-label" htmlFor="plan-dest-icon">
+              Ikon halte tujuan (emoji):
+            </label>
+            <input
+              id="plan-dest-icon"
+              type="text"
+              value={draft.destination.icon ?? ""}
+              autoComplete="off"
+              placeholder="💼"
+              maxLength={10}
+              onChange={(e) =>
+                setDraft({
+                  ...draft,
+                  destination: { ...draft.destination, icon: sanitizeIcon(e.target.value) },
+                })
+              }
+            />
+          </div>
           <p className="small">Turun di halte ini (langkah terakhir, tanpa ETA live).</p>
         </div>
 
@@ -192,6 +211,22 @@ export function PlanSlide({
               serverSearching={serverSearching}
               showServerSearchButton={false}
             />
+            <div className="ref-row">
+              <label className="filter-label" htmlFor={`plan-leg-${li}-icon`}>
+                Ikon halte naik Leg {li + 1} (emoji):
+              </label>
+              <input
+                id={`plan-leg-${li}-icon`}
+                type="text"
+                value={leg.icon ?? ""}
+                autoComplete="off"
+                placeholder="🟡"
+                maxLength={10}
+                onChange={(e) =>
+                  updateLeg(leg.id, (l) => ({ ...l, icon: sanitizeIcon(e.target.value) }))
+                }
+              />
+            </div>
             <div className="chips">
               {leg.routes.map((r) => (
                 <span key={r.code} className="plan-leg-route">

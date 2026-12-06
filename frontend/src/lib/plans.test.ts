@@ -10,6 +10,7 @@ import {
   newPlanId,
   planRouteCodes,
   resolveActivePlan,
+  sanitizeIcon,
   sanitizePlans,
   saveActivePlanId,
   savePlans,
@@ -26,7 +27,14 @@ describe("DEFAULT_PLANS (rencana kerja Mampang → Mega Kuningan)", () => {
     const p = DEFAULT_PLANS[0];
     expect(p.id).toBe(DEFAULT_PLAN_ID);
     expect(p.legs).toHaveLength(2);
-    expect(p.destination).toEqual({ stopCode: "B02396P", stopName: "Mega Kuningan" });
+    expect(p.destination).toEqual({ stopCode: "B02396P", stopName: "Mega Kuningan", icon: "💼" });
+  });
+
+  it("ikon default: Kuningan (transfer) 🟡, Mega Kuningan 💼, Mampang tanpa ikon", () => {
+    const p = DEFAULT_PLANS[0];
+    expect(p.legs[0].icon).toBeUndefined();
+    expect(p.legs[1].icon).toBe("🟡");
+    expect(p.destination.icon).toBe("💼");
   });
 
   it("Leg 1: Mampang, 6/6A/6H dengan headsign terverifikasi (6H inbound = Senen)", () => {
@@ -189,6 +197,88 @@ describe("id generator", () => {
     expect(a).not.toBe(b);
     expect(a.startsWith("plan-")).toBe(true);
     expect(newLegId().startsWith("leg-")).toBe(true);
+  });
+});
+
+describe("sanitizeIcon (ikon emoji kustom v1.10.2)", () => {
+  it("emoji dipertahankan; spasi di sekeliling dipangkas", () => {
+    expect(sanitizeIcon("💼")).toBe("💼");
+    expect(sanitizeIcon("  🟡 ")).toBe("🟡");
+  });
+
+  it("kosong / hanya spasi / bukan string -> undefined (tanpa ikon)", () => {
+    expect(sanitizeIcon("")).toBeUndefined();
+    expect(sanitizeIcon("   ")).toBeUndefined();
+    expect(sanitizeIcon(undefined)).toBeUndefined();
+    expect(sanitizeIcon(123)).toBeUndefined();
+  });
+
+  it("terlalu panjang dipotong ke 8 code point (tetap satu ikon)", () => {
+    expect(sanitizeIcon("💼💼💼💼💼💼💼💼💼💼")).toBe("💼💼💼💼💼💼💼💼");
+  });
+});
+
+describe("sanitizePlans — ikon emoji", () => {
+  it("ikon di leg + tujuan dipertahankan (trim); rencana lama tanpa ikon tetap valid", () => {
+    const raw = [
+      {
+        id: "p1",
+        name: "Dengan ikon",
+        legs: [
+          {
+            id: "l1",
+            stopCode: "H00123P",
+            stopName: "M",
+            icon: " 🏠 ",
+            routes: [{ code: "6" }],
+          },
+        ],
+        destination: { stopCode: "B02396P", stopName: "MK", icon: "💼" },
+      },
+      {
+        id: "p2",
+        name: "Tanpa ikon (versi lama)",
+        legs: [{ id: "l2", stopCode: "H00123P", stopName: "M", routes: [{ code: "6" }] }],
+        destination: { stopCode: "B02396P", stopName: "MK" },
+      },
+      {
+        id: "p3",
+        name: "Ikon kosong",
+        legs: [
+          {
+            id: "l3",
+            stopCode: "H00123P",
+            stopName: "M",
+            icon: "   ",
+            routes: [{ code: "6" }],
+          },
+        ],
+        destination: { stopCode: "B02396P", stopName: "MK", icon: "" },
+      },
+    ];
+    const out = sanitizePlans(raw);
+    expect(out).toHaveLength(3);
+    expect(out[0].legs[0].icon).toBe("🏠");
+    expect(out[0].destination.icon).toBe("💼");
+    expect(out[1].legs[0].icon).toBeUndefined();
+    expect(out[1].destination.icon).toBeUndefined();
+    expect(out[2].legs[0].icon).toBeUndefined();
+    expect(out[2].destination.icon).toBeUndefined();
+  });
+
+  it("round-trip simpan/muat mempertahankan ikon", () => {
+    const plans: TravelPlan[] = [
+      {
+        id: "plan-gym",
+        name: "Gym",
+        legs: [
+          { id: "leg-g1", stopCode: "H00123P", stopName: "Mampang Prapatan", routes: [{ code: "7B" }] },
+        ],
+        destination: { stopCode: "B06782P", stopName: "Mampang 10", icon: "🏋️" },
+      },
+    ];
+    savePlans(plans);
+    expect(loadPlans()).toEqual(plans);
   });
 });
 
