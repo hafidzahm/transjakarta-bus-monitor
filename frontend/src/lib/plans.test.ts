@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   ACTIVE_PLAN_KEY,
+  allPlanRouteCodes,
   DEFAULT_PLAN_ID,
   DEFAULT_PLANS,
   findPlan,
@@ -279,6 +280,25 @@ describe("sanitizePlans — ikon emoji", () => {
     ];
     savePlans(plans);
     expect(loadPlans()).toEqual(plans);
+  });
+});
+
+describe("allPlanRouteCodes (union semua rencana, v1.10.2)", () => {
+  it("gabungan dedupe, urutan rencana lalu leg", () => {
+    const a: TravelPlan = {
+      id: "a",
+      name: "A",
+      legs: [{ id: "l1", stopCode: "X", stopName: "X", routes: [{ code: "6" }, { code: "6A" }] }],
+      destination: { stopCode: "C", stopName: "C" },
+    };
+    const b: TravelPlan = {
+      id: "b",
+      name: "B",
+      legs: [{ id: "l2", stopCode: "Y", stopName: "Y", routes: [{ code: "6" }, { code: "7B" }] }],
+      destination: { stopCode: "D", stopName: "D" },
+    };
+    expect(allPlanRouteCodes([a, b])).toEqual(["6", "6A", "7B"]);
+    expect(allPlanRouteCodes([])).toEqual([]);
   });
 });
 

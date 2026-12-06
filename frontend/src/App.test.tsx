@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { App } from "./App";
 
 vi.mock("mqtt", () => {
@@ -243,7 +243,7 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     unmount();
   });
 
-  it("v1.10.0 — kartu Rencana: kartu ke-4, rencana default tampil, topik = union rute leg", async () => {
+  it("v1.10.2 — seksi Rencana: selalu tampil di bawah carousel, rencana default tampil, topik = gabungan mode + semua rencana", async () => {
     const { unmount } = render(<App />);
     expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
     const connectMock = (mqtt as any).connect;
@@ -253,12 +253,14 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     // supaya applyTopics benar-benar memanggil subscribe.
     client.connected = true;
     onHandler(client, "connect")();
-    fireEvent.click(screen.getByRole("button", { name: "Kartu Rencana" }));
+    // Carousel kembali 3 kartu (tanpa Rencana); seksi Rencana selalu tampil.
+    expect(document.querySelectorAll(".search-carousel-dot")).toHaveLength(3);
+    expect(screen.queryByRole("button", { name: "Kartu Rencana" })).toBeNull();
     expect(screen.getByText("Mulai di Halte Mampang Prapatan")).toBeInTheDocument();
     expect(screen.getByText("di Halte Kuningan transfer ke rute 6K")).toBeInTheDocument();
     expect(screen.getByText("Turun di Mega Kuningan")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Rencana" })).toBeInTheDocument();
-    // Topik subscribe = gabungan rute leg rencana aktif (6/6A/6H/6K).
+    // Topik subscribe = gabungan topik mode + rute semua rencana (6/6A/6H/6K).
     await vi.waitFor(() => {
       const calls = (client.subscribe as any).mock.calls as unknown[][];
       const planCall = calls.find((c) =>
@@ -280,7 +282,7 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     unmount();
   });
 
-  it("v1.10.1 — pesan live di kartu Rencana: tiap leg 3 bus teratas + ETA (bus ke-4 tidak tampil)", async () => {
+  it("v1.10.1 — pesan live di seksi Rencana: tiap leg 3 bus teratas + ETA (bus ke-4 tidak tampil)", async () => {
     const { unmount } = render(<App />);
     expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
     const connectMock = (mqtt as any).connect;
@@ -288,7 +290,7 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     const client = connectMock.mock.results[0].value;
     client.connected = true;
     onHandler(client, "connect")();
-    fireEvent.click(screen.getByRole("button", { name: "Kartu Rencana" }));
+    // Seksi Rencana selalu tampil (bukan lagi slide carousel ke-4).
     const send = (bodyNo: string, route: string, etaByParent: Record<string, number>, nextStops: string) => {
       onHandler(client, "message")(
         `/mobile_armada/0021-0020/${bodyNo}`,
@@ -312,16 +314,20 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     send("BMP-64", "6", { H00123P: 12 }, "H00123P-Mampang Prapatan");
     send("BMP-6K1", "6K", { H00043P: 7 }, "H00043P-Kuningan");
     // Render throttle 3 detik: ETA leg tampil paling lambat ~3 detik.
-    expect(await screen.findByText("2 min", {}, { timeout: 5000 })).toBeInTheDocument();
-    expect(screen.getByText("5 min")).toBeInTheDocument();
-    expect(screen.getByText("9 min")).toBeInTheDocument();
-    expect(screen.getByText("7 min")).toBeInTheDocument();
-    expect(screen.queryByText("12 min")).toBeNull();
-    expect(screen.getByText("BMP-61")).toBeInTheDocument();
-    expect(screen.getByText("BMP-62")).toBeInTheDocument();
-    expect(screen.getByText("BMP-63")).toBeInTheDocument();
-    expect(screen.queryByText("BMP-64")).toBeNull();
-    expect(screen.getByText("BMP-6K1")).toBeInTheDocument();
+    // v1.10.2 — asersi dibatasi ke seksi #rencana: daftar bus Halte di
+    // bawah menampilkan bus yang sama (mis. "2 min", "BMP-64"), jadi
+    // query dokumen-luas jadi ambigu ("Found multiple elements").
+    const rencana = document.querySelector("#rencana") as HTMLElement;
+    expect(await within(rencana).findByText("2 min", {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(within(rencana).getByText("5 min")).toBeInTheDocument();
+    expect(within(rencana).getByText("9 min")).toBeInTheDocument();
+    expect(within(rencana).getByText("7 min")).toBeInTheDocument();
+    expect(within(rencana).queryByText("12 min")).toBeNull();
+    expect(within(rencana).getByText("BMP-61")).toBeInTheDocument();
+    expect(within(rencana).getByText("BMP-62")).toBeInTheDocument();
+    expect(within(rencana).getByText("BMP-63")).toBeInTheDocument();
+    expect(within(rencana).queryByText("BMP-64")).toBeNull();
+    expect(within(rencana).getByText("BMP-6K1")).toBeInTheDocument();
     unmount();
   });
 
@@ -345,7 +351,7 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     localStorage.setItem("tjActivePlanId", "plan-pulang");
     const { unmount } = render(<App />);
     expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Kartu Rencana" }));
+    // Seksi Rencana selalu tampil (bukan lagi slide carousel ke-4).
     expect(screen.getByText("Mulai di Halte Mega Kuningan")).toBeInTheDocument();
     expect(screen.getByText("Turun di Mampang Prapatan")).toBeInTheDocument();
     const select = screen.getByLabelText("Rencana aktif") as HTMLSelectElement;

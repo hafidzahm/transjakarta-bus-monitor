@@ -226,3 +226,15 @@ export function planRouteCodes(plan: TravelPlan): string[] {
   }
   return out;
 }
+
+/** Union kode rute SEMUA rencana tersimpan (v1.10.2) — topik MQTT
+    Home Rencana: gabungan rute semua rencana, bukan hanya satu. */
+export function allPlanRouteCodes(plans: TravelPlan[]): string[] {
+  const out: string[] = [];
+  for (const p of plans) {
+    for (const c of planRouteCodes(p)) {
+      if (!out.includes(c)) out.push(c);
+    }
+  }
+  return out;
+}
