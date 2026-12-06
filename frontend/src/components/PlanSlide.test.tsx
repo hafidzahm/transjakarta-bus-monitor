@@ -179,6 +179,34 @@ describe("PlanSlide — mode ubah (form)", () => {
     expect(document.querySelectorAll("#routeSearch")).toHaveLength(0);
   });
 
+  it("ikon emoji per halte bisa diisi di form dan tersimpan (tujuan + tiap leg)", () => {
+    const { props } = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Ubah" }));
+    const destIcon = screen.getByLabelText("Ikon halte tujuan (emoji):") as HTMLInputElement;
+    expect(destIcon.value).toBe("💼");
+    fireEvent.change(destIcon, { target: { value: "🏋️" } });
+    const leg1Icon = screen.getByLabelText("Ikon halte naik Leg 1 (emoji):") as HTMLInputElement;
+    expect(leg1Icon.value).toBe("");
+    fireEvent.change(leg1Icon, { target: { value: "🏠" } });
+    const leg2Icon = screen.getByLabelText("Ikon halte naik Leg 2 (emoji):") as HTMLInputElement;
+    expect(leg2Icon.value).toBe("🟡");
+    fireEvent.click(screen.getByRole("button", { name: "Simpan rencana" }));
+    const saved = (props.onSavePlan as unknown as { mock: { calls: TravelPlan[][] } }).mock
+      .calls[0][0];
+    expect(saved.destination.icon).toBe("🏋️");
+    expect(saved.legs[0].icon).toBe("🏠");
+    expect(saved.legs[1].icon).toBe("🟡");
+  });
+
+  it("id input ikon unik per field (tidak ada id ganda)", () => {
+    const { container } = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Ubah" }));
+    expect(container.querySelector("#plan-dest-icon")).not.toBeNull();
+    expect(container.querySelector("#plan-leg-0-icon")).not.toBeNull();
+    expect(container.querySelector("#plan-leg-1-icon")).not.toBeNull();
+    expect(document.querySelectorAll("#plan-dest-icon")).toHaveLength(1);
+  });
+
   it("arah per rute bisa diubah lewat <select> (opsi dari terminus seed bila detail belum ada)", () => {
     const { props } = setup();
     fireEvent.click(screen.getByRole("button", { name: "Ubah" }));

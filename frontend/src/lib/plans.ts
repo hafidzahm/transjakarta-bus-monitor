@@ -20,12 +20,20 @@ export interface PlanLeg {
   id: string;
   stopCode: string;
   stopName: string;
+  /** Ikon emoji kustom untuk halte naik leg ini (v1.10.2, issue #29):
+      diatur pengguna di form edit; opsional. Dipakai HANYA di kartu
+      ringkas Home Rencana (menggantikan nama halte tujuan/transfer
+      supaya singkat); di Detail Rencana tampil nama halte lengkap. */
+  icon?: string;
   routes: PlanRoute[];
 }
 
 export interface PlanDestination {
   stopCode: string;
   stopName: string;
+  /** Ikon emoji kustom untuk halte tujuan (v1.10.2, issue #29) —
+      sama seperti `icon` di PlanLeg (hanya tampil di Home Rencana). */
+  icon?: string;
 }
 
 export interface TravelPlan {
@@ -63,10 +71,11 @@ export const DEFAULT_PLANS: TravelPlan[] = [
         id: "leg-default-2",
         stopCode: "H00043P",
         stopName: "Kuningan",
+        icon: "🟡",
         routes: [{ code: "6K", direction: "Kuningan dan Karet" }],
       },
     ],
-    destination: { stopCode: "B02396P", stopName: "Mega Kuningan" },
+    destination: { stopCode: "B02396P", stopName: "Mega Kuningan", icon: "💼" },
   },
 ];
 
@@ -86,6 +95,17 @@ function isNonEmptyString(v: unknown): v is string {
   return typeof v === "string" && v.trim().length > 0;
 }
 
+/** Ikon emoji kustom (v1.10.2): trim; kosong/bukan string -> undefined
+    (tidak ada ikon); dibatasi 8 code point supaya tetap satu ikon
+    singkat (emoji majemuk ZWJ masih muat). Dipakai sanitasi data
+    tersimpan DAN input form (PlanSlide) supaya aturannya satu. */
+export function sanitizeIcon(v: unknown): string | undefined {
+  if (typeof v !== "string") return undefined;
+  const t = v.trim();
+  if (t.length === 0) return undefined;
+  return Array.from(t).slice(0, 8).join("");
+}
+
 function sanitizeRoute(raw: unknown): PlanRoute | null {
   if (typeof raw !== "object" || raw === null) return null;
   const r = raw as Record<string, unknown>;
@@ -102,10 +122,12 @@ function sanitizeLeg(raw: unknown): PlanLeg | null {
   if (!Array.isArray(l.routes)) return null;
   const routes = l.routes.map(sanitizeRoute).filter((r): r is PlanRoute => r !== null);
   if (routes.length === 0) return null;
+  const icon = sanitizeIcon(l.icon);
   return {
     id: isNonEmptyString(l.id) ? (l.id as string) : newLegId(),
     stopCode: (l.stopCode as string).trim().toUpperCase(),
     stopName: isNonEmptyString(l.stopName) ? (l.stopName as string).trim() : (l.stopCode as string).trim().toUpperCase(),
+    ...(icon !== undefined ? { icon } : {}),
     routes,
   };
 }
@@ -120,6 +142,7 @@ function sanitizePlan(raw: unknown): TravelPlan | null {
   const d = p.destination as Record<string, unknown> | undefined;
   if (typeof d !== "object" || d === null) return null;
   if (!isNonEmptyString(d.stopCode) || !isNonEmptyString(d.stopName)) return null;
+  const destIcon = sanitizeIcon(d.icon);
   return {
     id: isNonEmptyString(p.id) ? (p.id as string) : newPlanId(),
     name: (p.name as string).trim(),
@@ -127,6 +150,7 @@ function sanitizePlan(raw: unknown): TravelPlan | null {
     destination: {
       stopCode: (d.stopCode as string).trim().toUpperCase(),
       stopName: (d.stopName as string).trim(),
+      ...(destIcon !== undefined ? { icon: destIcon } : {}),
     },
   };
 }
