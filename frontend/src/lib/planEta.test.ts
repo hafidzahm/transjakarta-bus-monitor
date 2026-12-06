@@ -79,14 +79,14 @@ function inboundBus(id: string, eta: number): BusRecord {
 }
 
 describe("nextBusesForLeg", () => {
-  it("3 bus ETA 2/5/9 -> hanya 2 teratas, urut menaik", () => {
+  it("4 bus ETA 2/5/9/12 -> hanya 3 teratas, urut menaik", () => {
     const out = nextBusesForLeg(
-      [outboundBus("a", 9), outboundBus("b", 2), outboundBus("c", 5)],
+      [outboundBus("a", 9), outboundBus("b", 2), outboundBus("c", 5), outboundBus("d", 12)],
       LEG_MAMPANG,
       { "6": DETAIL_6 },
     );
-    expect(out.map((x) => x.bus.id)).toEqual(["b", "c"]);
-    expect(out.map((x) => x.etaMin)).toEqual([2, 5]);
+    expect(out.map((x) => x.bus.id)).toEqual(["b", "c", "a"]);
+    expect(out.map((x) => x.etaMin)).toEqual([2, 5, 9]);
   });
 
   it("ETA 0 ('Sekarang') ikut terpilih dan paling dulu", () => {
@@ -149,7 +149,7 @@ describe("nextBusesForLeg", () => {
     expect(out.map((x) => x.etaMin)).toEqual([3]);
   });
 
-  it("leg multi-rute: bus dari rute berbeda diurut bersama, 2 teratas lintas rute", () => {
+  it("leg multi-rute: bus dari rute berbeda diurut bersama, 3 teratas lintas rute", () => {
     const leg: PlanLeg = {
       id: "leg-m",
       stopCode: "H00123P",
@@ -159,8 +159,9 @@ describe("nextBusesForLeg", () => {
     const a = bus({ id: "r6", route: "6", etaByParent: { H00123P: 7 } });
     const b = bus({ id: "r6a", route: "6A", etaByParent: { H00123P: 2 } });
     const c = bus({ id: "r6b", route: "6", etaByParent: { H00123P: 4 } });
-    const out = nextBusesForLeg([a, b, c], leg, {});
-    expect(out.map((x) => x.bus.id)).toEqual(["r6a", "r6b"]);
+    const d = bus({ id: "r6c", route: "6A", etaByParent: { H00123P: 9 } });
+    const out = nextBusesForLeg([a, b, c, d], leg, {});
+    expect(out.map((x) => x.bus.id)).toEqual(["r6a", "r6b", "r6"]);
   });
 
   it("arah kosong (tanpa direction) -> semua bus rute itu lolos filter arah", () => {

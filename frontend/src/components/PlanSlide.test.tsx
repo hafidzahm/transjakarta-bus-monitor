@@ -69,20 +69,25 @@ describe("PlanSlide — mode lihat", () => {
     expect(screen.getByText("arah Kuningan dan Karet")).toBeTruthy();
   });
 
-  it("tiap leg menampilkan 2 bus berikutnya + ETA (bus ke-3 tidak tampil)", () => {
+  it("tiap leg menampilkan 3 bus berikutnya + ETA (bus ke-4 tidak tampil)", () => {
     const buses = [
       bus({ id: "a", bodyNo: "BMP-1", etaByParent: { H00123P: 9 } }),
       bus({ id: "b", bodyNo: "BMP-2", etaByParent: { H00123P: 2 } }),
       bus({ id: "c", bodyNo: "BMP-3", etaByParent: { H00123P: 5 } }),
+      bus({ id: "e", bodyNo: "BMP-5", etaByParent: { H00123P: 12 } }),
       bus({ id: "d", bodyNo: "BMP-4", route: "6K", etaByParent: { H00043P: 7 } }),
     ];
     setup({ buses });
     expect(screen.getByText(/2 min/)).toBeTruthy();
     expect(screen.getByText(/5 min/)).toBeTruthy();
+    expect(screen.getByText(/9 min/)).toBeTruthy();
     expect(screen.getByText(/7 min/)).toBeTruthy();
-    expect(screen.queryByText("BMP-1")).toBeNull();
+    expect(screen.queryByText(/12 min/)).toBeNull();
+    expect(screen.getByText("BMP-1")).toBeTruthy();
     expect(screen.getByText("BMP-2")).toBeTruthy();
     expect(screen.getByText("BMP-3")).toBeTruthy();
+    expect(screen.getByText("BMP-4")).toBeTruthy();
+    expect(screen.queryByText("BMP-5")).toBeNull();
   });
 
   it("leg tanpa bus live menampilkan pesan jujur (bukan ETA karangan)", () => {

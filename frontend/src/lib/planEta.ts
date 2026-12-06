@@ -1,4 +1,4 @@
-// Seleksi 2 bus berikutnya per leg rencana (v1.10.0, issue #25).
+// Seleksi 3 bus berikutnya per leg rencana (v1.10.1, issue #27).
 // Fungsi murni — tanpa React/DOM.
 //
 // Aturan (jangan dilanggar):
@@ -12,7 +12,7 @@
 //   null), bus TIDAK dibuang (fail-open — lebih baik menampilkan bus
 //   yang mungkin salah arah daripada menyembunyikan bus yang benar).
 //   Detail dimuat di latar belakang saat rencana aktif dipilih (App).
-// - Urutan: ETA menaik, ambil 2 teratas. `BusStore.visible()` /
+// - Urutan: ETA menaik, ambil 3 teratas. `BusStore.visible()` /
 //   `etaRef()` tidak dipakai — keduanya patokan-sentris.
 import type { BusRecord } from "./bus";
 import { serverEtaForRef } from "./bus";
@@ -53,5 +53,5 @@ export function nextBusesForLeg(
     out.push({ bus: b, etaMin: eta });
   }
   out.sort((a, b2) => a.etaMin - b2.etaMin);
-  return out.slice(0, 2);
+  return out.slice(0, 3);
 }

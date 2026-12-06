@@ -1,6 +1,6 @@
 // Slide ke-4 "Rencana" (v1.10.0, issue #25): rencana perjalanan dinamis.
 // Tampilan: dropdown rencana aktif + daftar leg (tiap leg: halte naik,
-// rute + arah, 2 bus berikutnya + ETA live) + langkah terakhir "Turun
+// rute + arah, 3 bus berikutnya + ETA live) + langkah terakhir "Turun
 // di …". Form (mode ubah): nama rencana, tujuan, tiap leg (halte via
 // RefSearch, tambah rute via RouteSearch, arah per rute via <select>,
 // hapus leg/rute) — disimpan lewat onSavePlan (App yang persist ke
