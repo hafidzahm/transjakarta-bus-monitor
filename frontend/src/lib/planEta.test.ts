@@ -1,0 +1,178 @@
+import { describe, expect, it } from "vitest";
+import type { BusRecord } from "./bus";
+import { nextBusesForLeg } from "./planEta";
+import type { PlanLeg } from "./plans";
+import type { RouteDetail } from "./routeDirections";
+
+// Detail rute 6 minimal (urutan terverifikasi dari route-6.json):
+// outbound "Galunggung": Duren Tiga → Mampang → Underpass Kuningan →
+// Patra Kuningan → Kuningan; inbound "Ragunan": urutan sebaliknya.
+const DETAIL_6: RouteDetail = {
+  id: "6",
+  long: "Ragunan - Galunggung",
+  directions: [
+    {
+      kind: "outbound",
+      tripId: "6-R05",
+      headsign: "Galunggung",
+      stops: [
+        { code: "H00049P", name: "Duren Tiga", index: 8 },
+        { code: "H00123P", name: "Mampang Prapatan", index: 9 },
+        { code: "H00115P", name: "Underpass Kuningan", index: 10 },
+        { code: "H00154P", name: "Patra Kuningan", index: 11 },
+        { code: "H00043P", name: "Kuningan", index: 12 },
+      ],
+    },
+    {
+      kind: "inbound",
+      tripId: "6-R04",
+      headsign: "Ragunan",
+      stops: [
+        { code: "H00043P", name: "Kuningan", index: 5 },
+        { code: "H00154P", name: "Patra Kuningan", index: 6 },
+        { code: "H00115P", name: "Underpass Kuningan", index: 7 },
+        { code: "H00123P", name: "Mampang Prapatan", index: 8 },
+        { code: "H00049P", name: "Duren Tiga", index: 9 },
+      ],
+    },
+  ],
+};
+
+const LEG_MAMPANG: PlanLeg = {
+  id: "leg-1",
+  stopCode: "H00123P",
+  stopName: "Mampang Prapatan",
+  routes: [{ code: "6", direction: "Galunggung" }],
+};
+
+function bus(partial: Partial<BusRecord>): BusRecord {
+  return {
+    id: "X",
+    route: "6",
+    nextStop: null,
+    prevStop: null,
+    dir: { label: null, src: null },
+    estNum: null,
+    tsMs: 1_000_000,
+    ...partial,
+  } as BusRecord;
+}
+
+function outboundBus(id: string, eta: number): BusRecord {
+  return bus({
+    id,
+    bodyNo: `BMP-${id}`,
+    prevStop: { raw: "Duren Tiga", code: "H00049P", name: "Duren Tiga" },
+    nextStop: { raw: "Mampang Prapatan", code: "H00123P", name: "Mampang Prapatan" },
+    etaByParent: { H00123P: eta },
+  });
+}
+
+function inboundBus(id: string, eta: number): BusRecord {
+  return bus({
+    id,
+    bodyNo: `BMP-${id}`,
+    prevStop: { raw: "Kuningan", code: "H00043P", name: "Kuningan" },
+    nextStop: { raw: "Patra Kuningan", code: "H00154P", name: "Patra Kuningan" },
+    etaByParent: { H00123P: eta },
+  });
+}
+
+describe("nextBusesForLeg", () => {
+  it("3 bus ETA 2/5/9 -> hanya 2 teratas, urut menaik", () => {
+    const out = nextBusesForLeg(
+      [outboundBus("a", 9), outboundBus("b", 2), outboundBus("c", 5)],
+      LEG_MAMPANG,
+      { "6": DETAIL_6 },
+    );
+    expect(out.map((x) => x.bus.id)).toEqual(["b", "c"]);
+    expect(out.map((x) => x.etaMin)).toEqual([2, 5]);
+  });
+
+  it("ETA 0 ('Sekarang') ikut terpilih dan paling dulu", () => {
+    const out = nextBusesForLeg(
+      [outboundBus("a", 3), outboundBus("b", 0)],
+      LEG_MAMPANG,
+      { "6": DETAIL_6 },
+    );
+    expect(out.map((x) => x.bus.id)).toEqual(["b", "a"]);
+  });
+
+  it("bus arah berlawanan (inbound 'Ragunan') dibuang bila detail tersedia", () => {
+    const out = nextBusesForLeg(
+      [inboundBus("salah", 1), outboundBus("benar", 4)],
+      LEG_MAMPANG,
+      { "6": DETAIL_6 },
+    );
+    expect(out.map((x) => x.bus.id)).toEqual(["benar"]);
+  });
+
+  it("bus tanpa ETA server ke halte leg dibuang; ETA negatif dibuang", () => {
+    const noEta = outboundBus("tanpa-eta", 5);
+    delete (noEta as { etaByParent?: unknown }).etaByParent;
+    const passed = outboundBus("lewat", -2);
+    const out = nextBusesForLeg(
+      [noEta, passed, outboundBus("ok", 6)],
+      LEG_MAMPANG,
+      { "6": DETAIL_6 },
+    );
+    expect(out.map((x) => x.bus.id)).toEqual(["ok"]);
+  });
+
+  it("rute di luar leg tidak masuk (mis. 7B di halte yang sama)", () => {
+    const other = bus({ id: "lain", route: "7B", etaByParent: { H00123P: 1 } });
+    const out = nextBusesForLeg([other, outboundBus("ok", 6)], LEG_MAMPANG, { "6": DETAIL_6 });
+    expect(out.map((x) => x.bus.id)).toEqual(["ok"]);
+  });
+
+  it("leg tanpa rute -> []", () => {
+    const leg: PlanLeg = { id: "l", stopCode: "H00123P", stopName: "M", routes: [] };
+    expect(nextBusesForLeg([outboundBus("a", 2)], leg, { "6": DETAIL_6 })).toEqual([]);
+  });
+
+  it("fail-open: detail belum termuat -> arah tidak difilter", () => {
+    // Bus inbound (arah salah) tetap tampil karena detail 6 belum ada.
+    const out = nextBusesForLeg([inboundBus("salah", 1)], LEG_MAMPANG, {});
+    expect(out.map((x) => x.bus.id)).toEqual(["salah"]);
+  });
+
+  it("fail-open: klasifikasi tidak dapat memutuskan (tanpa prev/next) -> bus tetap tampil", () => {
+    const unknown = bus({ id: "ragu", etaByParent: { H00123P: 2 } });
+    const out = nextBusesForLeg([unknown], LEG_MAMPANG, { "6": DETAIL_6 });
+    expect(out.map((x) => x.bus.id)).toEqual(["ragu"]);
+  });
+
+  it("kunci ETA case-insensitive (h00123p kecil tetap terbaca)", () => {
+    const lower = outboundBus("kecil", 3);
+    lower.etaByParent = { h00123p: 3 };
+    const out = nextBusesForLeg([lower], LEG_MAMPANG, { "6": DETAIL_6 });
+    expect(out.map((x) => x.etaMin)).toEqual([3]);
+  });
+
+  it("leg multi-rute: bus dari rute berbeda diurut bersama, 2 teratas lintas rute", () => {
+    const leg: PlanLeg = {
+      id: "leg-m",
+      stopCode: "H00123P",
+      stopName: "Mampang Prapatan",
+      routes: [{ code: "6" }, { code: "6A" }],
+    };
+    const a = bus({ id: "r6", route: "6", etaByParent: { H00123P: 7 } });
+    const b = bus({ id: "r6a", route: "6A", etaByParent: { H00123P: 2 } });
+    const c = bus({ id: "r6b", route: "6", etaByParent: { H00123P: 4 } });
+    const out = nextBusesForLeg([a, b, c], leg, {});
+    expect(out.map((x) => x.bus.id)).toEqual(["r6a", "r6b"]);
+  });
+
+  it("arah kosong (tanpa direction) -> semua bus rute itu lolos filter arah", () => {
+    const leg: PlanLeg = {
+      id: "leg-nodir",
+      stopCode: "H00123P",
+      stopName: "Mampang Prapatan",
+      routes: [{ code: "6" }],
+    };
+    const out = nextBusesForLeg([inboundBus("salah", 1), outboundBus("benar", 4)], leg, {
+      "6": DETAIL_6,
+    });
+    expect(out.map((x) => x.bus.id)).toEqual(["salah", "benar"]);
+  });
+});
