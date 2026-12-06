@@ -39,9 +39,13 @@ export interface RefSearchProps {
   // versi developer-nya ada di panel Mode developer (App) dengan input
   // sendiri. Default true supaya komponen tetap bisa dipakai mandiri.
   showServerSearchButton?: boolean;
+  // v1.10.0 — prefix id input/listbox/opsi (default "refSearch").
+  // Wajib diisi bila beberapa RefSearch tampil di satu halaman (form
+  // Rencana punya satu per leg + satu untuk tujuan), supaya id unik.
+  idPrefix?: string;
 }
 
-export function RefSearch({ stopList, refStop, onSelect, onLookupCode, onServerSearch, serverSearching, showServerSearchButton = true }: RefSearchProps) {
+export function RefSearch({ stopList, refStop, onSelect, onLookupCode, onServerSearch, serverSearching, showServerSearchButton = true, idPrefix = "refSearch" }: RefSearchProps) {
   const [input, setInput] = useState(refDisplay(refStop));
   const [open, setOpen] = useState(false);
   const [results, setResults] = useState<SeedStop[]>([]);
@@ -72,7 +76,7 @@ export function RefSearch({ stopList, refStop, onSelect, onLookupCode, onServerS
   }, [open ]);
   useEffect(() => {
     if (active < 0) return;
-    document.getElementById(`refSearch-option-${active}`)?.scrollIntoView?.({ block: "nearest" });
+    document.getElementById(`${idPrefix}-option-${active}`)?.scrollIntoView?.({ block: "nearest" });
   }, [active]);
 
   // Bila patokan berubah dari luar dan input tidak fokus, tampilkan patokan baru.
@@ -171,10 +175,10 @@ export function RefSearch({ stopList, refStop, onSelect, onLookupCode, onServerS
 
   return (
     <div className="ref-combo">
-      <label htmlFor="refSearch">Halte</label>
+      <label htmlFor={idPrefix}>Halte</label>
       <div className="ref-row">
         <input
-          id="refSearch"
+          id={idPrefix}
           ref={inputRef}
           type="text"
           value={input}
@@ -182,8 +186,8 @@ export function RefSearch({ stopList, refStop, onSelect, onLookupCode, onServerS
           placeholder="Ketik nama atau kode halte, mis. Mampang"
           role="combobox"
           aria-expanded={open}
-          aria-controls="refSearch-listbox"
-          aria-activedescendant={open && active >= 0 ? `refSearch-option-${active}` : undefined}
+          aria-controls={`${idPrefix}-listbox`}
+          aria-activedescendant={open && active >= 0 ? `${idPrefix}-option-${active}` : undefined}
           aria-autocomplete="list"
           onChange={(e) => handleChange(e.target.value)}
           onKeyDown={(e) => {
@@ -247,7 +251,7 @@ export function RefSearch({ stopList, refStop, onSelect, onLookupCode, onServerS
       </div>
       {note && <div className="ref-note">{note}</div>}
       {open && (
-        <div className="ref-list" id="refSearch-listbox" role="listbox">
+        <div className="ref-list" id={`${idPrefix}-listbox`} role="listbox">
           {filtering ? (
             <div className="ref-item ref-item-empty">Memfilter…</div>
           ) : (
@@ -256,7 +260,7 @@ export function RefSearch({ stopList, refStop, onSelect, onLookupCode, onServerS
               {results.map((s, i) => (
                 <button
                   key={s.code}
-                  id={`refSearch-option-${i}`}
+                  id={`${idPrefix}-option-${i}`}
                   type="button"
                   role="option"
                   aria-selected={i === active}
