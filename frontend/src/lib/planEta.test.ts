@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { BusRecord } from "./bus";
-import { busContinuesToDestination, destEtaOfBus, legDestinationCode, nextBusesForLeg } from "./planEta";
+import {
+  busContinuesToDestination,
+  destEtaOfBus,
+  legDestinationCode,
+  nextBusesForLeg,
+  tripHeadMatchesDestination,
+} from "./planEta";
 import { DEFAULT_PLANS, type PlanLeg } from "./plans";
 import type { RouteDetail } from "./routeDirections";
 
@@ -178,24 +184,37 @@ describe("nextBusesForLeg", () => {
   });
 });
 
-describe("busContinuesToDestination + filter penurunan saja (v1.10.3, issue #31)", () => {
+describe("busContinuesToDestination + filter penurunan saja (v1.10.3, diperbaiki v1.10.4 issue #33)", () => {
   // Leg 2 rencana default: naik 6K di Kuningan, tujuan Mega Kuningan.
+  // v1.10.4 — rute 6K punya tujuan "Karet" (penaikan; "Kuningan" =
+  // penurunan doang), seperti rencana default.
   const LEG_KUNINGAN_6K: PlanLeg = {
     id: "leg-2",
     stopCode: "H00043P",
     stopName: "Kuningan",
-    routes: [{ code: "6K" }],
+    routes: [{ code: "6K", direction: "Kuningan dan Karet", destination: "Karet" }],
   };
   const DEST_MEGA = "B02396P";
   const bus6K = (id: string, eta: number, extra: Partial<BusRecord> = {}): BusRecord =>
     bus({ id, route: "6K", bodyNo: `BMP-${id}`, etaByParent: { H00043P: eta }, ...extra });
 
-  it("kasus pemicu: 6K 8 min penurunan doang dikecualikan, 6K 12 min lanjut dipilih", () => {
-    // 8 min: trip berakhir di Kuningan — stops terisi tapi tujuan
-    // tidak ada; etaByParent pun tidak memuat tujuan.
-    const dropoff = bus6K("turun", 8, { stops: [{ parent_stop_id: "H00043P" }] });
-    // 12 min: lanjut ke Mega Kuningan — ETA server ke tujuan ada.
-    const lanjut = bus6K("lanjut", 12, { etaByParent: { H00043P: 12, B02396P: 16 } });
+  it("kasus pemicu (v1.10.4, mock SETIA data live): 6K 5 min penurunan dikecualikan, 6K 12 min lanjut dipilih", () => {
+    // Data live nyata (issue #33, DMR-250228): bus penurunan PUNYA
+    // ETA server ke Mega Kuningan (est. ke 11 min) DAN stops-nya
+    // memuat tujuan — jadi sinyal etaByParent/stops saja TIDAK bisa
+    // membedakannya. Satu-satunya pembeda: tripHead-nya "Kuningan"
+    // (bukan "Karet"). Mock v1.10.3 (bus penurunan tanpa ETA ke
+    // tujuan) itu SALAH dan tidak boleh dipakai lagi.
+    const dropoff = bus6K("turun", 5, {
+      etaByParent: { H00043P: 5, B02396P: 11 },
+      stops: [{ parent_stop_id: "H00043P" }, { parent_stop_id: "B02396P" }],
+      tripHead: "Kuningan",
+    });
+    // 12 min: lanjut ke Mega Kuningan — tripHead "Karet".
+    const lanjut = bus6K("lanjut", 12, {
+      etaByParent: { H00043P: 12, B02396P: 19 },
+      tripHead: "Karet",
+    });
     const out = nextBusesForLeg([dropoff, lanjut], LEG_KUNINGAN_6K, {}, DEST_MEGA);
     expect(out.map((x) => x.bus.id)).toEqual(["lanjut"]);
     expect(out[0].etaMin).toBe(12);
@@ -228,9 +247,19 @@ describe("busContinuesToDestination + filter penurunan saja (v1.10.3, issue #31)
     expect(out.map((x) => x.bus.id)).toEqual(["turun"]);
   });
 
-  it("busContinuesToDestination: unit — etaByParent / stops / tanpa bukti / destCode kosong", () => {
-    const byEta = bus6K("e", 5, { etaByParent: { H00043P: 5, B02396P: 9 } });
-    expect(busContinuesToDestination(byEta, DEST_MEGA)).toBe(true);
+  it("busContinuesToDestination: unit — stops / tanpa bukti / destCode kosong (v1.10.4: etaByParent TIDAK lagi menyelamatkan)", () => {
+    // v1.10.4 (issue #33): ETA server ke tujuan TIDAK membuat bus
+    // valid — server menghitung ETA sepanjang rute/loop, jadi bus
+    // penurunan pun punya ETA ke tujuan. Hanya `stops` yang
+    // menentukan (atau fail-open bila stops kosong).
+    const etaButStopsExclude = bus6K("e", 5, {
+      etaByParent: { H00043P: 5, B02396P: 9 },
+      stops: [{ parent_stop_id: "H00043P" }],
+    });
+    expect(busContinuesToDestination(etaButStopsExclude, DEST_MEGA)).toBe(false);
+    // Tanpa stops sama sekali: fail-open (tidak ada bukti) -> valid.
+    const byEtaNoStops = bus6K("e2", 5, { etaByParent: { H00043P: 5, B02396P: 9 } });
+    expect(busContinuesToDestination(byEtaNoStops, DEST_MEGA)).toBe(true);
     const byStops = bus6K("s", 5, { stops: [{ parent_stop_id: "B02396P" }] });
     expect(busContinuesToDestination(byStops, DEST_MEGA)).toBe(true);
     const noEvidence = bus6K("n", 5);
@@ -240,6 +269,69 @@ describe("busContinuesToDestination + filter penurunan saja (v1.10.3, issue #31)
     expect(busContinuesToDestination(dropoff, "")).toBe(true);
     // Kode tujuan case-insensitive.
     expect(busContinuesToDestination(byStops, "b02396p")).toBe(true);
+  });
+});
+
+describe("filter tujuan via tripHead (v1.10.4, issue #33, Opsi B)", () => {
+  // Konfirmasi Abdul 6 Des ~20:30 WIB: untuk 6K di Kuningan, tujuan
+  // "Kuningan" = PENURUNAN (trip berakhir di Kuningan), tujuan
+  // "Karet" = PENAIKAN (lanjut ke Mega Kuningan).
+  const DEST_MEGA = "B02396P";
+  const LEG_DEST: PlanLeg = {
+    id: "leg-2",
+    stopCode: "H00043P",
+    stopName: "Kuningan",
+    routes: [{ code: "6K", destination: "Karet" }],
+  };
+  const LEG_NODES: PlanLeg = {
+    id: "leg-2",
+    stopCode: "H00043P",
+    stopName: "Kuningan",
+    routes: [{ code: "6K" }],
+  };
+  const bus6K = (id: string, eta: number, extra: Partial<BusRecord> = {}): BusRecord =>
+    bus({ id, route: "6K", bodyNo: `BMP-${id}`, etaByParent: { H00043P: eta }, ...extra });
+
+  it("tripHead 'Kuningan dan Karet' cocok dengan tujuan 'Karet' (substring)", () => {
+    const b = bus6K("a", 6, { tripHead: "Kuningan dan Karet" });
+    const out = nextBusesForLeg([b], LEG_DEST, {}, DEST_MEGA);
+    expect(out.map((x) => x.bus.id)).toEqual(["a"]);
+  });
+
+  it("tripHead 'Kuningan' TIDAK cocok dengan tujuan 'Karet' -> dikecualikan", () => {
+    const b = bus6K("a", 6, { tripHead: "Kuningan" });
+    const out = nextBusesForLeg([b], LEG_DEST, {}, DEST_MEGA);
+    expect(out).toEqual([]);
+  });
+
+  it("fail-open: tripHead kosong -> bus tetap tampil meski tujuan 'Karet'", () => {
+    const b = bus6K("a", 6);
+    const out = nextBusesForLeg([b], LEG_DEST, {}, DEST_MEGA);
+    expect(out.map((x) => x.bus.id)).toEqual(["a"]);
+  });
+
+  it("rute tanpa destination -> cek tujuan dilewati (tripHead apapun lolos)", () => {
+    const b = bus6K("a", 6, { tripHead: "Kuningan" });
+    const out = nextBusesForLeg([b], LEG_NODES, {}, DEST_MEGA);
+    expect(out.map((x) => x.bus.id)).toEqual(["a"]);
+  });
+
+  it("case-insensitive: tripHead 'karet' cocok dengan tujuan 'Karet'", () => {
+    const b = bus6K("a", 6, { tripHead: "karet" });
+    const out = nextBusesForLeg([b], LEG_DEST, {}, DEST_MEGA);
+    expect(out.map((x) => x.bus.id)).toEqual(["a"]);
+  });
+
+  it("tripHeadMatchesDestination: unit", () => {
+    expect(tripHeadMatchesDestination(bus6K("a", 1, { tripHead: "Karet" }), "Karet")).toBe(true);
+    expect(
+      tripHeadMatchesDestination(bus6K("a", 1, { tripHead: "Kuningan dan Karet" }), "Karet"),
+    ).toBe(true);
+    expect(tripHeadMatchesDestination(bus6K("a", 1, { tripHead: "Kuningan" }), "Karet")).toBe(
+      false,
+    );
+    expect(tripHeadMatchesDestination(bus6K("a", 1), "Karet")).toBe(true);
+    expect(tripHeadMatchesDestination(bus6K("a", 1, { tripHead: "Kuningan" }), "")).toBe(true);
   });
 });
 

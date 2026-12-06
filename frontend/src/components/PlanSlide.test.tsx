@@ -350,6 +350,45 @@ describe("PlanSlide — mode ubah (form)", () => {
       .calls[0][0];
     expect(saved.legs[0].routes.find((r) => r.code === "6")?.direction).toBe("Ragunan");
   });
+
+  it("v1.10.4 — dropdown 'Tujuan' per rute: opsi terminus; 6K default 'Karet'; pilihan tersimpan", () => {
+    const { props } = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Ubah" }));
+    // Leg 2, rute 6K: tujuan default "Karet" (rencana default v1.10.4).
+    const destSelect = screen.getByLabelText("Tujuan rute 6K (Leg 2)") as HTMLSelectElement;
+    expect(destSelect.value).toBe("Karet");
+    // Opsi: "Semua tujuan" + terminus "Kuningan" dan "Karet".
+    expect([...destSelect.querySelectorAll("option")].map((o) => o.value)).toEqual([
+      "",
+      "Kuningan",
+      "Karet",
+    ]);
+    // Leg 1, rute 6: tanpa tujuan default.
+    expect(
+      (screen.getByLabelText("Tujuan rute 6 (Leg 1)") as HTMLSelectElement).value,
+    ).toBe("");
+    // Ubah 6K ke "Kuningan" lalu simpan.
+    fireEvent.change(destSelect, { target: { value: "Kuningan" } });
+    fireEvent.click(screen.getByRole("button", { name: "Simpan rencana" }));
+    const saved = (props.onSavePlan as unknown as { mock: { calls: TravelPlan[][] } }).mock
+      .calls[0][0];
+    expect(saved.legs[1].routes.find((r) => r.code === "6K")?.destination).toBe("Kuningan");
+    expect(saved.legs[0].routes.find((r) => r.code === "6")?.destination).toBeUndefined();
+  });
+
+  it("v1.10.4 — kartu ringkas memakai tujuan default 'Karet': bus tripHead 'Kuningan' (penurunan) tidak tampil", () => {
+    const buses = [
+      bus({ id: "t", bodyNo: "DMR-1", route: "6K", tripHead: "Kuningan", etaByParent: { H00043P: 5, B02396P: 11 } }),
+      bus({ id: "l", bodyNo: "DMR-2", route: "6K", tripHead: "Karet", etaByParent: { H00043P: 12, B02396P: 19 } }),
+    ];
+    setup({ buses });
+    // Leg 2: hanya bus lanjut (12 min, tripHead "Karet") yang tampil;
+    // bus penurunan (5 min, tripHead "Kuningan") dikecualikan meski
+    // etaByParent-nya memuat tujuan (mock setia data live).
+    expect(screen.getByText("12 min")).toBeTruthy();
+    expect(screen.queryByText("5 min")).toBeNull();
+    expect(screen.getByText("est. ke 19 min")).toBeTruthy();
+  });
 });
 
 describe("PlanSlide — empty state", () => {

@@ -12,6 +12,15 @@
 //   null), bus TIDAK dibuang (fail-open — lebih baik menampilkan bus
 //   yang mungkin salah arah daripada menyembunyikan bus yang benar).
 //   Detail dimuat di latar belakang saat rencana aktif dipilih (App).
+// - Filter tujuan (v1.10.4, issue #33, Opsi B): bila rute leg
+//   menyimpan `destination` (dipilih pengguna di form edit), bus valid
+//   hanya bila `tripHead` live-nya cocok dengan tujuan itu
+//   (substring dua arah, case-insensitive; fail-open bila tripHead
+//   kosong). Dipakai membedakan bus penaikan vs penurunan saja pada
+//   rute loop (6K di Kuningan: "Karet" = penaikan, "Kuningan" =
+//   penurunan doang) — sinyal `etaByParent`/`stops` saja tidak cukup,
+//   karena ETA server bersifat berbasis rute/loop (bus penurunan pun
+//   punya ETA ke halte tujuan).
 // - Urutan: ETA menaik, ambil 3 teratas. `BusStore.visible()` /
 //   `etaRef()` tidak dipakai — keduanya patokan-sentris.
 import type { BusRecord } from "./bus";
@@ -40,22 +49,44 @@ function codesEqual(a: string, b: string): boolean {
   return a.toUpperCase() === b.toUpperCase();
 }
 
-/** v1.10.3 (issue #31) — apakah bus ini melanjutkan ke halte tujuan
-    leg (bukan "penurunan doang")? Valid bila tujuan ada di data bus:
-    - `etaByParent` memuat ETA server ke tujuan, ATAU
-    - tujuan ada di `stops` (sisa halte trip bus).
-    Bila KEDUA data kosong/tidak ada (tidak ada bukti), bus TETAP
-    valid (fail-open — jangan kecualikan hanya karena data tidak
-    lengkap, prinsip akurasi). Hanya dikecualikan bila ada bukti
-    positif bus tidak menuju tujuan: `stops` terisi dengan kode-kode
-    yang bisa dibaca tapi tujuan tidak ada di dalamnya, dan
-    `etaByParent` tidak memuat tujuan. */
+/** v1.10.3 (issue #31), DIPERBAIKI v1.10.4 (issue #33) — apakah bus
+    ini melanjutkan ke halte tujuan leg (bukan "penurunan doang")?
+    Sinyal yang dipakai HANYA `stops` (sisa halte trip bus): tujuan
+    ada di `stops` -> valid; `stops` terisi dengan kode-kode yang bisa
+    dibaca tapi tujuan tidak ada -> tidak valid; `stops` kosong/tidak
+    terbaca -> valid (fail-open — jangan kecualikan hanya karena data
+    tidak lengkap, prinsip akurasi).
+    v1.10.4: short-circuit `etaByParent` DIHAPUS — terbukti tidak
+    valid untuk rute loop: `eta_by_parent_stop_id` server bersifat
+    berbasis rute/loop, bukan berbasis trip (bus 6K penurunan saja di
+    Kuningan pun punya ETA server ke Mega Kuningan, 11 min — lihat
+    issue #33), sehingga cek itu selalu mengembalikan `true` dan
+    bus penurunan lolos. `destEtaOfBus` (tampilan "est. ke") TIDAK
+    berubah — ETA ke tujuan tetap ditampilkan apa adanya. */
 export function busContinuesToDestination(bus: BusRecord, destCode: string): boolean {
   if (!destCode) return true;
-  if (serverEtaForRef(bus, { code: destCode, name: "" }) !== null) return true;
   const codes = stopCodesOfBus(bus);
   if (codes.length === 0) return true;
   return codes.some((c) => codesEqual(c, destCode));
+}
+
+/** v1.10.4 (issue #33, Opsi B) — apakah `tripHead` live bus cocok
+    dengan tujuan yang dipilih pengguna untuk rute leg itu?
+    Pencocokan substring dua arah, case-insensitive (seperti
+    klasifikasi headsign di `classifyBusDirection`): "Kuningan dan
+    Karet" cocok dengan "Karet" maupun "Kuningan"; "Kuningan" HANYA
+    cocok dengan "Kuningan" (bukan "Karet") — itulah yang membedakan
+    bus penurunan saja ("Kuningan") dari bus penaikan ("Karet") di
+    6K Kuningan. Fail-open: `tripHead` kosong/tidak ada -> valid
+    (jangan kecualikan karena data tidak lengkap). `destination`
+    kosong -> valid (cek dilewati pemanggil bila rute tak punya
+    tujuan). */
+export function tripHeadMatchesDestination(bus: BusRecord, destination: string): boolean {
+  if (!destination) return true;
+  const head = (bus.tripHead || "").trim().toLowerCase();
+  if (!head) return true;
+  const dest = destination.trim().toLowerCase();
+  return head.includes(dest) || dest.includes(head);
 }
 
 export interface LegBus {
@@ -92,6 +123,11 @@ export function nextBusesForLeg(
         }
       }
     }
+    // v1.10.4 (issue #33, Opsi B) — filter tujuan: bila rute leg
+    // menyimpan `destination` (dropdown "Tujuan" di form edit), bus
+    // valid hanya bila tripHead live-nya cocok dengan tujuan itu.
+    // Fail-open bila tripHead kosong (di dalam helper).
+    if (route.destination && !tripHeadMatchesDestination(b, route.destination)) continue;
     const eta = serverEtaForRef(b, ref);
     if (eta === null || eta < 0) continue;
     if (destCode && !busContinuesToDestination(b, destCode)) continue;

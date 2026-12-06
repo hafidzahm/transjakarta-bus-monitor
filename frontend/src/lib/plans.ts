@@ -14,6 +14,14 @@ export interface PlanRoute {
   code: string;
   /** Headsign arah yang harus cocok (klasifikasi dari detail rute). Kosong = semua arah. */
   direction?: string;
+  /** v1.10.4 (issue #33, Opsi B) — tujuan yang harus cocok dengan
+      `tripHead` live bus (headsign tujuan trip). Dipilih pengguna di
+      form edit (dropdown "Tujuan" per rute); kosong = tanpa filter
+      tujuan (semua bus rute itu lolos cek ini). Dipakai membedakan
+      bus penaikan vs penurunan saja: mis. 6K di Kuningan, tujuan
+      "Karet" = penaikan (lanjut ke Mega Kuningan), "Kuningan" =
+      penurunan doang (trip berakhir di Kuningan). */
+  destination?: string;
 }
 
 export interface PlanLeg {
@@ -72,7 +80,10 @@ export const DEFAULT_PLANS: TravelPlan[] = [
         stopCode: "H00043P",
         stopName: "Kuningan",
         icon: "🟡",
-        routes: [{ code: "6K", direction: "Kuningan dan Karet" }],
+        // v1.10.4 (issue #33) — tujuan default "Karet": bus 6K yang
+        // bisa dinaiki di Kuningan tujuannya Karet (lanjut ke Mega
+        // Kuningan); yang tujuannya Kuningan hanya penurunan doang.
+        routes: [{ code: "6K", direction: "Kuningan dan Karet", destination: "Karet" }],
       },
     ],
     destination: { stopCode: "B02396P", stopName: "Mega Kuningan", icon: "💼" },
@@ -112,6 +123,7 @@ function sanitizeRoute(raw: unknown): PlanRoute | null {
   if (!isNonEmptyString(r.code)) return null;
   const out: PlanRoute = { code: (r.code as string).trim().toUpperCase() };
   if (isNonEmptyString(r.direction)) out.direction = (r.direction as string).trim();
+  if (isNonEmptyString(r.destination)) out.destination = (r.destination as string).trim();
   return out;
 }
 
