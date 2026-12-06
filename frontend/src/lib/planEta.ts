@@ -15,10 +15,48 @@
 // - Urutan: ETA menaik, ambil 3 teratas. `BusStore.visible()` /
 //   `etaRef()` tidak dipakai — keduanya patokan-sentris.
 import type { BusRecord } from "./bus";
-import { serverEtaForRef } from "./bus";
+import { pick, serverEtaForRef } from "./bus";
 import type { PlanLeg, TravelPlan } from "./plans";
 import type { RouteDetail } from "./routeDirections";
 import { classifyBusDirection } from "./routeDirections";
+
+/** Kode halte dari array `stops` mentah bus (sisa halte trip):
+    `parent_stop_id` / `parentStopId` tiap entri; entri tanpa kode
+    dilewati (bukan bukti). Sama seperti parsing `buildUpcomingStops`
+    (busDetail.ts). */
+function stopCodesOfBus(bus: BusRecord): string[] {
+  const arr = Array.isArray(bus.stops) ? (bus.stops as unknown[]) : null;
+  if (!arr) return [];
+  const out: string[] = [];
+  for (const e of arr) {
+    const codeRaw = pick(e, ["parent_stop_id", "parentStopId"]);
+    if (codeRaw === undefined || codeRaw === null || !String(codeRaw)) continue;
+    out.push(String(codeRaw));
+  }
+  return out;
+}
+
+function codesEqual(a: string, b: string): boolean {
+  return a.toUpperCase() === b.toUpperCase();
+}
+
+/** v1.10.3 (issue #31) — apakah bus ini melanjutkan ke halte tujuan
+    leg (bukan "penurunan doang")? Valid bila tujuan ada di data bus:
+    - `etaByParent` memuat ETA server ke tujuan, ATAU
+    - tujuan ada di `stops` (sisa halte trip bus).
+    Bila KEDUA data kosong/tidak ada (tidak ada bukti), bus TETAP
+    valid (fail-open — jangan kecualikan hanya karena data tidak
+    lengkap, prinsip akurasi). Hanya dikecualikan bila ada bukti
+    positif bus tidak menuju tujuan: `stops` terisi dengan kode-kode
+    yang bisa dibaca tapi tujuan tidak ada di dalamnya, dan
+    `etaByParent` tidak memuat tujuan. */
+export function busContinuesToDestination(bus: BusRecord, destCode: string): boolean {
+  if (!destCode) return true;
+  if (serverEtaForRef(bus, { code: destCode, name: "" }) !== null) return true;
+  const codes = stopCodesOfBus(bus);
+  if (codes.length === 0) return true;
+  return codes.some((c) => codesEqual(c, destCode));
+}
 
 export interface LegBus {
   bus: BusRecord;
@@ -29,6 +67,12 @@ export function nextBusesForLeg(
   buses: BusRecord[],
   leg: PlanLeg,
   detailsByRoute: Readonly<Record<string, RouteDetail>>,
+  // v1.10.3 — kode halte tujuan leg (legDestinationCode). Bila
+  // diberikan, bus "penurunan doang" dikecualikan (trip berakhir di
+  // halte naik, tidak lanjut ke tujuan). Bila tidak diberikan, filter
+  // dilewati (perilaku lama) — pemanggil kartu ringkas + Detail
+  // selalu memberikannya.
+  destCode?: string,
 ): LegBus[] {
   const ref = { code: leg.stopCode, name: leg.stopName };
   const byRoute = new Map(leg.routes.map((r) => [r.code, r]));
@@ -50,6 +94,7 @@ export function nextBusesForLeg(
     }
     const eta = serverEtaForRef(b, ref);
     if (eta === null || eta < 0) continue;
+    if (destCode && !busContinuesToDestination(b, destCode)) continue;
     out.push({ bus: b, etaMin: eta });
   }
   out.sort((a, b2) => a.etaMin - b2.etaMin);
