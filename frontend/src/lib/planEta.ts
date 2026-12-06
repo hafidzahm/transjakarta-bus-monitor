@@ -16,7 +16,7 @@
 //   `etaRef()` tidak dipakai — keduanya patokan-sentris.
 import type { BusRecord } from "./bus";
 import { serverEtaForRef } from "./bus";
-import type { PlanLeg } from "./plans";
+import type { PlanLeg, TravelPlan } from "./plans";
 import type { RouteDetail } from "./routeDirections";
 import { classifyBusDirection } from "./routeDirections";
 
@@ -54,4 +54,23 @@ export function nextBusesForLeg(
   }
   out.sort((a, b2) => a.etaMin - b2.etaMin);
   return out.slice(0, 3);
+}
+
+/** Kode halte tujuan sebuah leg (v1.10.2, "est. ke" per leg):
+    halte naik leg berikutnya (transfer) atau halte tujuan akhir
+    (leg terakhir). */
+export function legDestinationCode(plan: TravelPlan, legIndex: number): string {
+  const next = plan.legs[legIndex + 1];
+  return next ? next.stopCode : plan.destination.stopCode;
+}
+
+/** "Est. ke" sebuah bus (v1.10.2): ETA bus ke halte tujuan leg itu
+    (halte transfer / halte tujuan akhir), dari `eta_by_parent_stop_id`.
+    Null bila bus tidak punya ETA server ke halte itu atau ETA-nya
+    negatif (sudah lewat) — pemanggil memakai fallback (ETA ke halte
+    naik, lalu "-"). */
+export function destEtaOfBus(bus: BusRecord, destCode: string): number | null {
+  const eta = serverEtaForRef(bus, { code: destCode, name: "" });
+  if (eta === null || eta < 0) return null;
+  return eta;
 }

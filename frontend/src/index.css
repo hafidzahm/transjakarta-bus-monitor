@@ -541,3 +541,32 @@ body {
 .plan-form-dest { margin-top: 10px; }
 .plan-form-leg { border: 1px dashed var(--color-neutral-200); border-radius: 8px; padding: 10px 12px; margin-top: 10px; }
 .plan-form-leg .ref-combo { margin-top: 8px; }
+
+/* Kartu rencana ringkas + Detail Rencana (v1.10.2, issue #29).
+   Kartu gelap meniru .bus-card: judul + tombol Ubah/Hapus di kepala,
+   perjalanan (pill rute + ETA bus pertama + panah + emoji halte) di
+   bawahnya. "Est. ke" per leg di atas garis panah, rata kanan. */
+.plan-card {
+  background: var(--color-neutral-100);
+  border: 1px solid var(--color-neutral-200);
+  border-radius: 16px;
+  box-shadow: var(--elevation-1);
+  padding: 14px 16px;
+  margin-top: 10px;
+  min-width: 0;
+  width: 100%;
+  overflow-wrap: break-word;
+  cursor: pointer;
+}
+.plan-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; min-width: 0; }
+.plan-card-title { font-weight: 700; min-width: 0; overflow-wrap: break-word; }
+.plan-card-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.plan-card-journey { margin-top: 8px; }
+.plan-leg-line { margin-top: 8px; }
+.plan-leg-est { text-align: right; font-size: 0.85rem; color: var(--color-neutral-700); }
+.plan-leg-flow { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.plan-first-eta { font-weight: 700; white-space: nowrap; }
+.plan-arrow { color: var(--color-neutral-700); flex: 1 1 24px; text-align: center; }
+.plan-stop-icon { font-size: 1.4rem; line-height: 1; flex-shrink: 0; }
+.plan-stop-icon-empty { font-size: 0.8rem; color: var(--color-neutral-700); }
+.plan-detail h3 { margin: 10px 0 0; }

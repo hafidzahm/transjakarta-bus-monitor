@@ -1,11 +1,17 @@
-// Slide ke-4 "Rencana" (v1.10.0, issue #25): rencana perjalanan dinamis.
-// Tampilan: dropdown rencana aktif + daftar leg (tiap leg: halte naik,
-// rute + arah, 3 bus berikutnya + ETA live) + langkah terakhir "Turun
-// di …". Form (mode ubah): nama rencana, tujuan, tiap leg (halte via
-// RefSearch, tambah rute via RouteSearch, arah per rute via <select>,
-// hapus leg/rute) — disimpan lewat onSavePlan (App yang persist ke
-// localStorage + memperbarui topik MQTT). Komponen ini TIDAK menyimpan
-// langsung ke localStorage dan TIDAK merender peta (v1 tanpa peta).
+// Home Rencana + Detail Rencana (v1.10.2, issue #29).
+// Home: daftar kartu ringkas (satu kartu per rencana) — judul +
+// "est. ke" per leg di atas garis panah + 1 bus per leg (tercepat)
+// sebagai pill rute + ETA, dirangkai panah, diakhiri emoji halte
+// tujuan/transfer (ikon emoji kustom per halte, hanya di Home).
+// Tiap kartu ada Ubah/Hapus; ketuk kartu -> page Detail Rencana.
+// Detail: nomor bus, ikon rute, 3 bus per leg + estimasi per bus
+// (est. ke halte tujuan leg itu); tiap baris bus bisa diklik ke
+// Detail Bus. Form (mode ubah): nama rencana, tujuan, tiap leg
+// (halte via RefSearch, ikon emoji, tambah rute via RouteSearch,
+// arah per rute via <select>, hapus leg/rute) — disimpan lewat
+// onSavePlan (App yang persist ke localStorage + memperbarui topik
+// MQTT). Komponen ini TIDAK menyimpan langsung ke localStorage dan
+// TIDAK merender peta.
 //
 // Catatan: RefSearch/RouteSearch dipakai dengan `idPrefix` unik per
 // field (v1.10.0) — id default-nya ("refSearch"/"routeSearch") hanya
@@ -13,7 +19,7 @@
 import { useState } from "react";
 import { ROUTE_INFO, type SeedStop } from "../data/seeds";
 import { etaCellForMinutes, terminiForRoute, type BusRecord } from "../lib/bus";
-import { nextBusesForLeg } from "../lib/planEta";
+import { destEtaOfBus, legDestinationCode, nextBusesForLeg } from "../lib/planEta";
 import { newLegId, newPlanId, sanitizeIcon, type PlanLeg, type TravelPlan } from "../lib/plans";
 import type { RouteDetail } from "../lib/routeDirections";
 import type { RouteSearchItem } from "../lib/routes";
@@ -23,8 +29,10 @@ import { RouteSearch } from "./RouteSearch";
 
 export interface PlanSlideProps {
   plans: TravelPlan[];
-  activePlanId: string | null;
-  onSelectPlan: (id: string) => void;
+  /** Rencana yang sedang dibuka di page Detail (null = Home Rencana). */
+  detailPlanId: string | null;
+  onOpenDetailPlan: (id: string) => void;
+  onCloseDetailPlan: () => void;
   onSavePlan: (plan: TravelPlan) => void;
   onDeletePlan: (id: string) => void;
   stopList: SeedStop[];
@@ -88,10 +96,20 @@ function etaNode(etaMin: number, bus: BusRecord, now: number) {
   );
 }
 
+/** ETA bus pertama di kartu ringkas: teks ringkas (tanpa jam) + warna ETA. */
+function firstEtaText(etaMin: number, bus: BusRecord, now: number): { text: string; colorCls?: string } {
+  const c = etaCellForMinutes(etaMin, bus.tsMs, now);
+  if (c.display === "none") return { text: "—" };
+  if (c.display === "now") return { text: "Sekarang", colorCls: c.colorCls };
+  if (c.display === "clockOnly") return { text: c.clock ?? "—", colorCls: c.colorCls };
+  return { text: `${c.etaInt} min`, colorCls: c.colorCls };
+}
+
 export function PlanSlide({
   plans,
-  activePlanId,
-  onSelectPlan,
+  detailPlanId,
+  onOpenDetailPlan,
+  onCloseDetailPlan,
   onSavePlan,
   onDeletePlan,
   stopList,
@@ -106,7 +124,7 @@ export function PlanSlide({
   serverSearching,
 }: PlanSlideProps) {
   const [draft, setDraft] = useState<TravelPlan | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const updateLeg = (legId: string, fn: (l: PlanLeg) => PlanLeg) => {
     setDraft((d) =>
@@ -130,8 +148,6 @@ export function PlanSlide({
       </div>
     );
   }
-
-  const activePlan = plans.find((p) => p.id === activePlanId) ?? plans[0];
 
   // --- Mode ubah (form) ---
   if (draft) {
@@ -335,118 +351,231 @@ export function PlanSlide({
     );
   }
 
-  // --- Mode lihat ---
+  // --- Page Detail Rencana ---
+  const detailPlan = detailPlanId ? plans.find((p) => p.id === detailPlanId) ?? null : null;
+  if (detailPlan) {
+    const confirming = confirmDeleteId === detailPlan.id;
+    return (
+      <div className="plan-detail">
+        <div className="btn-row">
+          <button type="button" className="btn plan-detail-back" onClick={onCloseDetailPlan}>
+            ← Kembali
+          </button>
+        </div>
+        <h3>{detailPlan.name}</h3>
+        <div className="btn-row">
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              setConfirmDeleteId(null);
+              setDraft(clonePlan(detailPlan));
+            }}
+          >
+            Ubah
+          </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              if (confirming) {
+                onDeletePlan(detailPlan.id);
+                setConfirmDeleteId(null);
+                onCloseDetailPlan();
+              } else {
+                setConfirmDeleteId(detailPlan.id);
+              }
+            }}
+          >
+            {confirming ? "Yakin hapus?" : "Hapus"}
+          </button>
+        </div>
+
+        {detailPlan.legs.map((leg, li) => {
+          const next = nextBusesForLeg(buses, leg, routeDetailsById);
+          const destCode = legDestinationCode(detailPlan, li);
+          return (
+            <div className="plan-leg" key={leg.id}>
+              <div className="plan-leg-head">
+                {li === 0
+                  ? `Mulai di Halte ${leg.stopName}`
+                  : `di Halte ${leg.stopName} transfer ke rute ${leg.routes.map((r) => r.code).join(", ")}`}
+              </div>
+              <div className="plan-leg-routes">
+                {leg.routes.map((r) => (
+                  <span key={r.code} className="plan-leg-route">
+                    {routeBadge(r.code)}
+                    <span className="small">
+                      {r.direction ? `arah ${r.direction}` : "semua arah"}
+                    </span>
+                  </span>
+                ))}
+              </div>
+              {next.length === 0 ? (
+                <p className="small">
+                  Belum ada bus live {leg.routes.map((r) => r.code).join(", ")} — menunggu
+                  pesan pertama.
+                </p>
+              ) : (
+                next.map(({ bus, etaMin }) => {
+                  const destEta = destEtaOfBus(bus, destCode);
+                  return (
+                    <div
+                      className="plan-bus bus-row-clickable"
+                      key={bus.id}
+                      onClick={() => onSelectBus(bus)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e: React.KeyboardEvent) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          onSelectBus(bus);
+                        }
+                      }}
+                    >
+                      {routeBadge(bus.route)}
+                      <span>{bus.bodyNo || "-"}</span>
+                      {etaNode(etaMin, bus, now)}
+                      <span className="small">
+                        est. ke {destEta !== null ? `${destEta} min` : "—"}
+                      </span>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          );
+        })}
+
+        <p className="plan-dest">
+          Turun di {detailPlan.destination.stopName}
+        </p>
+      </div>
+    );
+  }
+
+  // --- Home Rencana: daftar kartu ringkas ---
   return (
     <div>
-      <label className="filter-label" htmlFor="planSelect">
-        Rencana:
-      </label>
-      <div className="ref-row">
-        <select
-          id="planSelect"
-          aria-label="Rencana aktif"
-          value={activePlan.id}
-          onChange={(e) => {
-            setConfirmDelete(false);
-            onSelectPlan(e.target.value);
-          }}
-        >
-          {plans.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-      </div>
-      <div className="btn-row">
-        <button
-          type="button"
-          className="btn"
-          onClick={() => {
-            setConfirmDelete(false);
-            setDraft(clonePlan(activePlan));
-          }}
-        >
-          Ubah
-        </button>
-        <button
-          type="button"
-          className="btn"
-          onClick={() => {
-            setConfirmDelete(false);
-            setDraft(blankPlan());
-          }}
-        >
-          Baru
-        </button>
-        <button
-          type="button"
-          className="btn"
-          onClick={() => {
-            if (confirmDelete) {
-              onDeletePlan(activePlan.id);
-              setConfirmDelete(false);
-            } else {
-              setConfirmDelete(true);
-            }
-          }}
-        >
-          {confirmDelete ? "Yakin hapus?" : "Hapus"}
-        </button>
-      </div>
-
-      {activePlan.legs.map((leg, li) => {
-        const next = nextBusesForLeg(buses, leg, routeDetailsById);
+      {plans.map((plan) => {
+        const confirming = confirmDeleteId === plan.id;
         return (
-          <div className="plan-leg" key={leg.id}>
-            <div className="plan-leg-head">
-              {li === 0
-                ? `Mulai di Halte ${leg.stopName}`
-                : `di Halte ${leg.stopName} transfer ke rute ${leg.routes.map((r) => r.code).join(", ")}`}
-            </div>
-            <div className="plan-leg-routes">
-              {leg.routes.map((r) => (
-                <span key={r.code} className="plan-leg-route">
-                  {routeBadge(r.code)}
-                  <span className="small">
-                    {r.direction ? `arah ${r.direction}` : "semua arah"}
-                  </span>
-                </span>
-              ))}
-            </div>
-            {next.length === 0 ? (
-              <p className="small">
-                Belum ada bus live {leg.routes.map((r) => r.code).join(", ")} — menunggu
-                pesan pertama.
-              </p>
-            ) : (
-              next.map(({ bus, etaMin }) => (
-                <div
-                  className="plan-bus bus-row-clickable"
-                  key={bus.id}
-                  onClick={() => onSelectBus(bus)}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e: React.KeyboardEvent) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      onSelectBus(bus);
+          <article
+            key={plan.id}
+            className="plan-card"
+            data-plan-id={plan.id}
+            onClick={() => onOpenDetailPlan(plan.id)}
+          >
+            <div className="plan-card-head">
+              <span className="plan-card-title">{plan.name}</span>
+              <span className="plan-card-actions">
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setConfirmDeleteId(null);
+                    setDraft(clonePlan(plan));
+                  }}
+                >
+                  Ubah
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (confirming) {
+                      onDeletePlan(plan.id);
+                      setConfirmDeleteId(null);
+                    } else {
+                      setConfirmDeleteId(plan.id);
                     }
                   }}
                 >
-                  {routeBadge(bus.route)}
-                  <span>{bus.bodyNo || "-"}</span>
-                  {etaNode(etaMin, bus, now)}
-                </div>
-              ))
-            )}
-          </div>
+                  {confirming ? "Yakin hapus?" : "Hapus"}
+                </button>
+              </span>
+            </div>
+            <div
+              className="plan-card-journey"
+              role="button"
+              tabIndex={0}
+              aria-label={`Detail rencana ${plan.name}`}
+              onKeyDown={(e: React.KeyboardEvent) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onOpenDetailPlan(plan.id);
+                }
+              }}
+            >
+              {plan.legs.map((leg, li) => {
+                const next = nextBusesForLeg(buses, leg, routeDetailsById);
+                const first = next[0];
+                const destCode = legDestinationCode(plan, li);
+                const destEta = first ? destEtaOfBus(first.bus, destCode) : null;
+                const estText =
+                  destEta !== null
+                    ? `est. ke ${destEta} min`
+                    : first
+                      ? `est. ke ${first.etaMin} min`
+                      : "est. ke —";
+                const arrivalIcon =
+                  li + 1 < plan.legs.length ? plan.legs[li + 1].icon : plan.destination.icon;
+                const firstEta = first ? firstEtaText(first.etaMin, first.bus, now) : null;
+                return (
+                  <div className="plan-leg-line" key={leg.id}>
+                    <div className="plan-leg-est">{estText}</div>
+                    <div className="plan-leg-flow">
+                      {li === 0 && leg.icon ? (
+                        <span className="plan-stop-icon" aria-hidden="true">
+                          {leg.icon}
+                        </span>
+                      ) : null}
+                      {leg.routes.map((r) => (
+                        <span key={r.code} className="plan-leg-route">
+                          {routeBadge(r.code)}
+                        </span>
+                      ))}
+                      <span
+                        className={
+                          firstEta?.colorCls ? `plan-first-eta eta-${firstEta.colorCls}` : "plan-first-eta"
+                        }
+                      >
+                        {firstEta ? firstEta.text : "—"}
+                      </span>
+                      <span className="plan-arrow" aria-hidden="true">
+                        →
+                      </span>
+                      {arrivalIcon ? (
+                        <span className="plan-stop-icon" aria-hidden="true">
+                          {arrivalIcon}
+                        </span>
+                      ) : (
+                        <span className="plan-stop-icon plan-stop-icon-empty" aria-hidden="true">
+                          ●
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </article>
         );
       })}
-
-      <p className="plan-dest">
-        Turun di {activePlan.destination.stopName}
-      </p>
+      <div className="btn-row">
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={() => {
+            setConfirmDeleteId(null);
+            setDraft(blankPlan());
+          }}
+        >
+          Tambah rencana
+        </button>
+      </div>
     </div>
   );
 }
