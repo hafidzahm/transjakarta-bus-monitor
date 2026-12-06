@@ -146,6 +146,9 @@ export function RefSearch({ stopList, refStop, onSelect, onLookupCode, onServerS
     const found = parseRefInput(value, stopListRef.current);
     if (found) {
       onSelect(found);
+      // v1.10.2 (Bug A, issue #29) — sinkronkan input SEGERA ke halte
+      // terpilih, supaya tidak tertinggal ketikan lama ("Mampang").
+      setInput(refDisplay(found));
       setOpen(false);
       setNote(null);
       return;
@@ -155,6 +158,7 @@ export function RefSearch({ stopList, refStop, onSelect, onLookupCode, onServerS
       const looked = await onLookupCode(first);
       if (looked) {
         onSelect(looked);
+        setInput(refDisplay(looked));
         setOpen(false);
         setNote(null);
         return;
@@ -201,6 +205,8 @@ export function RefSearch({ stopList, refStop, onSelect, onLookupCode, onServerS
               if (!filtering && active >= 0 && results[active]) {
                 const s = results[active];
                 onSelect(s);
+                // v1.10.2 (Bug A, issue #29) — sinkronkan input SEGERA.
+                setInput(refDisplay(s));
                 setOpen(false);
                 setNote(null);
                 setFiltering(false);
@@ -274,6 +280,10 @@ export function RefSearch({ stopList, refStop, onSelect, onLookupCode, onServerS
                     clearTimer();
                     setFiltering(false);
                     onSelect(s);
+                    // v1.10.2 (Bug A, issue #29) — sinkronkan input
+                    // SEGERA ke halte terpilih (dulu input tertinggal
+                    // ketikan lama sampai blur + re-render).
+                    setInput(refDisplay(s));
                     setOpen(false);
                     setNote(null);
                   }}

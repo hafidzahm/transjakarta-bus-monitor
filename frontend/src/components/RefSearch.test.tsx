@@ -143,3 +143,53 @@ describe("RefSearch debounce 1 detik", () => {
     }
   });
 });
+
+describe("RefSearch — sinkron input saat memilih (v1.10.2, Bug A, issue #29)", () => {
+  it("klik opsi (onMouseDown) langsung menampilkan 'H00123P — Mampang Prapatan' (tanpa menunggu blur)", () => {
+    vi.useFakeTimers();
+    try {
+      const { onSelect } = setup();
+      const input = screen.getByLabelText("Halte") as HTMLInputElement;
+      fireEvent.change(input, { target: { value: "Mampang" } });
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      const option = screen.getByRole("option", { name: "H00123P — Mampang Prapatan" });
+      fireEvent.mouseDown(option);
+      expect(onSelect).toHaveBeenCalledTimes(1);
+      expect(onSelect.mock.calls[0][0].code).toBe("H00123P");
+      // Dulu: input tetap "Mampang" sampai blur + re-render (bug A).
+      expect(input.value).toBe("H00123P — Mampang Prapatan");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Enter pada opsi aktif langsung menampilkan halte terpilih di input", () => {
+    vi.useFakeTimers();
+    try {
+      const { onSelect } = setup();
+      const input = screen.getByLabelText("Halte") as HTMLInputElement;
+      fireEvent.change(input, { target: { value: "patra" } });
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      const options = screen.getAllByRole("option");
+      fireEvent.keyDown(input, { key: "ArrowDown" });
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(onSelect).toHaveBeenCalledTimes(1);
+      expect(input.value).toBe(options[0].textContent);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Enter pencocokan eksak (applyInput) langsung menampilkan halte terpilih di input", () => {
+    const { onSelect } = setup();
+    const input = screen.getByLabelText("Halte") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "Duren Tiga" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ code: "H00049P" }));
+    expect(input.value).toBe("H00049P — Duren Tiga");
+  });
+});

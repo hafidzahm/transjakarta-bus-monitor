@@ -126,6 +126,16 @@ export function PlanSlide({
   const [draft, setDraft] = useState<TravelPlan | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
+  // v1.10.2 (Bug A, issue #29) — teruskan stop LENGKAP dari stopList
+  // (bawa lat/lon bila ada) sebagai refStop RefSearch, supaya
+  // refDisplay tidak menambahkan "(tanpa koordinat)" untuk halte yang
+  // sebenarnya punya koordinat. Halte yang memang tanpa koordinat
+  // (mis. Mampang 10) tetap mendapat suffix itu.
+  const fullStop = (code: string, name: string): SeedStop => {
+    if (!code) return { code: "—", name };
+    return stopList.find((s) => s.code === code) ?? { code, name };
+  };
+
   const updateLeg = (legId: string, fn: (l: PlanLeg) => PlanLeg) => {
     setDraft((d) =>
       d ? { ...d, legs: d.legs.map((l) => (l.id === legId ? fn(l) : l)) } : d,
@@ -172,10 +182,7 @@ export function PlanSlide({
           <RefSearch
             idPrefix="plan-dest"
             stopList={stopList}
-            refStop={{
-              code: draft.destination.stopCode || "—",
-              name: draft.destination.stopName || "Pilih halte tujuan",
-            }}
+            refStop={fullStop(draft.destination.stopCode, draft.destination.stopName || "Pilih halte tujuan")}
             onSelect={(stop) =>
               setDraft({
                 ...draft,
@@ -215,10 +222,7 @@ export function PlanSlide({
             <RefSearch
               idPrefix={`plan-leg-${li}-stop`}
               stopList={stopList}
-              refStop={{
-                code: leg.stopCode || "—",
-                name: leg.stopName || "Pilih halte naik",
-              }}
+              refStop={fullStop(leg.stopCode, leg.stopName || "Pilih halte naik")}
               onSelect={(stop) =>
                 updateLeg(leg.id, (l) => ({ ...l, stopCode: stop.code, stopName: stop.name }))
               }
