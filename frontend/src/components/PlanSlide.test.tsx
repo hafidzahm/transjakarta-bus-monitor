@@ -60,9 +60,9 @@ function setup(over: Partial<PlanSlideProps> = {}) {
 describe("PlanSlide — mode lihat", () => {
   it("rencana default tampil: 2 leg + tujuan Mega Kuningan", () => {
     setup();
-    expect(screen.getByText("Leg 1 — Naik di Mampang Prapatan (H00123P)")).toBeTruthy();
-    expect(screen.getByText("Leg 2 — Naik di Kuningan (H00043P)")).toBeTruthy();
-    expect(screen.getByText("Turun di Mega Kuningan (B02396P)")).toBeTruthy();
+    expect(screen.getByText("Mulai di Halte Mampang Prapatan")).toBeTruthy();
+    expect(screen.getByText("di Halte Kuningan transfer ke rute 6K")).toBeTruthy();
+    expect(screen.getByText("Turun di Mega Kuningan")).toBeTruthy();
     expect(screen.getByText("arah Galunggung")).toBeTruthy();
     expect(screen.getByText("arah Balai Kota via Kuningan")).toBeTruthy();
     expect(screen.getByText("arah Senen")).toBeTruthy();
@@ -130,7 +130,7 @@ describe("PlanSlide — mode ubah (form)", () => {
     fireEvent.change(nameInput, { target: { value: "Diubah tapi batal" } });
     fireEvent.click(screen.getByRole("button", { name: "Batal" }));
     expect(props.onSavePlan).not.toHaveBeenCalled();
-    expect(screen.getByText("Leg 1 — Naik di Mampang Prapatan (H00123P)")).toBeTruthy();
+    expect(screen.getByText("Mulai di Halte Mampang Prapatan")).toBeTruthy();
   });
 
   it("'Baru' membuka form kosong; Simpan nonaktif sampai valid", () => {

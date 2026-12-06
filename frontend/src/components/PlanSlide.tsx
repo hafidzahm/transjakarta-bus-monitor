@@ -363,7 +363,9 @@ export function PlanSlide({
         return (
           <div className="plan-leg" key={leg.id}>
             <div className="plan-leg-head">
-              Leg {li + 1} — Naik di {leg.stopName} ({leg.stopCode})
+              {li === 0
+                ? `Mulai di Halte ${leg.stopName}`
+                : `di Halte ${leg.stopName} transfer ke rute ${leg.routes.map((r) => r.code).join(", ")}`}
             </div>
             <div className="plan-leg-routes">
               {leg.routes.map((r) => (
@@ -394,7 +396,7 @@ export function PlanSlide({
       })}
 
       <p className="plan-dest">
-        Turun di {activePlan.destination.stopName} ({activePlan.destination.stopCode})
+        Turun di {activePlan.destination.stopName}
       </p>
     </div>
   );

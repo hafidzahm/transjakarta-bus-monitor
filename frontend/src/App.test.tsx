@@ -254,9 +254,9 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     client.connected = true;
     onHandler(client, "connect")();
     fireEvent.click(screen.getByRole("button", { name: "Kartu Rencana" }));
-    expect(screen.getByText("Leg 1 — Naik di Mampang Prapatan (H00123P)")).toBeInTheDocument();
-    expect(screen.getByText("Leg 2 — Naik di Kuningan (H00043P)")).toBeInTheDocument();
-    expect(screen.getByText("Turun di Mega Kuningan (B02396P)")).toBeInTheDocument();
+    expect(screen.getByText("Mulai di Halte Mampang Prapatan")).toBeInTheDocument();
+    expect(screen.getByText("di Halte Kuningan transfer ke rute 6K")).toBeInTheDocument();
+    expect(screen.getByText("Turun di Mega Kuningan")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Rencana" })).toBeInTheDocument();
     // Topik subscribe = gabungan rute leg rencana aktif (6/6A/6H/6K).
     await vi.waitFor(() => {
@@ -342,8 +342,8 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     const { unmount } = render(<App />);
     expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Kartu Rencana" }));
-    expect(screen.getByText("Leg 1 — Naik di Mega Kuningan (B02396P)")).toBeInTheDocument();
-    expect(screen.getByText("Turun di Mampang Prapatan (H00123P)")).toBeInTheDocument();
+    expect(screen.getByText("Mulai di Halte Mega Kuningan")).toBeInTheDocument();
+    expect(screen.getByText("Turun di Mampang Prapatan")).toBeInTheDocument();
     const select = screen.getByLabelText("Rencana aktif") as HTMLSelectElement;
     expect(select.value).toBe("plan-pulang");
     unmount();
