@@ -1,0 +1,204 @@
+// Rencana perjalanan tersimpan — Slide ke-4 "Rencana" (v1.10.0, issue #25).
+// "Rencana" = rencana perjalanan; tiap rencana = beberapa leg + halte
+// tujuan akhir (info "turun di …", bukan leg live). Tiap leg = halte
+// naik + rute-rute + arah PER RUTE (headsign — wajib per-rute, karena
+// headsign 6/6A/6H berbeda: "Galunggung" / "Balai Kota via Kuningan" /
+// "Senen"; arah kosong = tanpa filter arah).
+//
+// Penyimpanan: localStorage, kunci `tjPlans` (JSON array, pola
+// `tjHiddenCols`) + `tjActivePlanId` (pola `tjSelected*`). Semua akses
+// dibungkus try/catch (abaikan bila gagal, seperti pola lain di App).
+// Modul ini TANPA dependensi React/DOM supaya bisa diuji murni.
+
+export interface PlanRoute {
+  code: string;
+  /** Headsign arah yang harus cocok (klasifikasi dari detail rute). Kosong = semua arah. */
+  direction?: string;
+}
+
+export interface PlanLeg {
+  id: string;
+  stopCode: string;
+  stopName: string;
+  routes: PlanRoute[];
+}
+
+export interface PlanDestination {
+  stopCode: string;
+  stopName: string;
+}
+
+export interface TravelPlan {
+  id: string;
+  name: string;
+  legs: PlanLeg[];
+  destination: PlanDestination;
+}
+
+export const PLANS_KEY = "tjPlans";
+export const ACTIVE_PLAN_KEY = "tjActivePlanId";
+export const DEFAULT_PLAN_ID = "plan-default-kerja";
+
+// Arah terverifikasi dari data rute 6 Des 2026 (lihat plan file):
+// 6 outbound "Galunggung" (route-6.json), 6A outbound "Balai Kota via
+// Kuningan" (route-6A.json), 6H INBOUND "Senen" (live GET /v2/route/6H),
+// 6K loop "Kuningan dan Karet" (live GET /v2/route/6K). 6B TIDAK
+// melayani Kuningan — jangan masukkan.
+export const DEFAULT_PLANS: TravelPlan[] = [
+  {
+    id: DEFAULT_PLAN_ID,
+    name: "Kerja — Mampang → Mega Kuningan",
+    legs: [
+      {
+        id: "leg-default-1",
+        stopCode: "H00123P",
+        stopName: "Mampang Prapatan",
+        routes: [
+          { code: "6", direction: "Galunggung" },
+          { code: "6A", direction: "Balai Kota via Kuningan" },
+          { code: "6H", direction: "Senen" },
+        ],
+      },
+      {
+        id: "leg-default-2",
+        stopCode: "H00043P",
+        stopName: "Kuningan",
+        routes: [{ code: "6K", direction: "Kuningan dan Karet" }],
+      },
+    ],
+    destination: { stopCode: "B02396P", stopName: "Mega Kuningan" },
+  },
+];
+
+function clonePlans(plans: TravelPlan[]): TravelPlan[] {
+  return JSON.parse(JSON.stringify(plans)) as TravelPlan[];
+}
+
+export function newPlanId(): string {
+  return `plan-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function newLegId(): string {
+  return `leg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function isNonEmptyString(v: unknown): v is string {
+  return typeof v === "string" && v.trim().length > 0;
+}
+
+function sanitizeRoute(raw: unknown): PlanRoute | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  if (!isNonEmptyString(r.code)) return null;
+  const out: PlanRoute = { code: (r.code as string).trim().toUpperCase() };
+  if (isNonEmptyString(r.direction)) out.direction = (r.direction as string).trim();
+  return out;
+}
+
+function sanitizeLeg(raw: unknown): PlanLeg | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const l = raw as Record<string, unknown>;
+  if (!isNonEmptyString(l.stopCode)) return null;
+  if (!Array.isArray(l.routes)) return null;
+  const routes = l.routes.map(sanitizeRoute).filter((r): r is PlanRoute => r !== null);
+  if (routes.length === 0) return null;
+  return {
+    id: isNonEmptyString(l.id) ? (l.id as string) : newLegId(),
+    stopCode: (l.stopCode as string).trim().toUpperCase(),
+    stopName: isNonEmptyString(l.stopName) ? (l.stopName as string).trim() : (l.stopCode as string).trim().toUpperCase(),
+    routes,
+  };
+}
+
+function sanitizePlan(raw: unknown): TravelPlan | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const p = raw as Record<string, unknown>;
+  if (!isNonEmptyString(p.name)) return null;
+  if (!Array.isArray(p.legs)) return null;
+  const legs = p.legs.map(sanitizeLeg).filter((l): l is PlanLeg => l !== null);
+  if (legs.length === 0) return null;
+  const d = p.destination as Record<string, unknown> | undefined;
+  if (typeof d !== "object" || d === null) return null;
+  if (!isNonEmptyString(d.stopCode) || !isNonEmptyString(d.stopName)) return null;
+  return {
+    id: isNonEmptyString(p.id) ? (p.id as string) : newPlanId(),
+    name: (p.name as string).trim(),
+    legs,
+    destination: {
+      stopCode: (d.stopCode as string).trim().toUpperCase(),
+      stopName: (d.stopName as string).trim(),
+    },
+  };
+}
+
+/** Validasi + bersihkan data mentah (dari storage). Entri cacat dibuang, jangan crash. */
+export function sanitizePlans(raw: unknown): TravelPlan[] {
+  if (!Array.isArray(raw)) return clonePlans(DEFAULT_PLANS);
+  const plans = raw.map(sanitizePlan).filter((p): p is TravelPlan => p !== null);
+  return plans.length === 0 ? clonePlans(DEFAULT_PLANS) : plans;
+}
+
+function readStorage(key: string): string | null {
+  try {
+    if (typeof localStorage === "undefined") return null;
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key: string, value: string | null): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch {
+    // Abaikan (pola yang sama seperti kunci localStorage lain).
+  }
+}
+
+/** Muat rencana tersimpan; kosong/rusak → salinan rencana default. */
+export function loadPlans(): TravelPlan[] {
+  const raw = readStorage(PLANS_KEY);
+  if (raw === null) return clonePlans(DEFAULT_PLANS);
+  try {
+    return sanitizePlans(JSON.parse(raw) as unknown);
+  } catch {
+    return clonePlans(DEFAULT_PLANS);
+  }
+}
+
+export function savePlans(plans: TravelPlan[]): void {
+  writeStorage(PLANS_KEY, JSON.stringify(plans));
+}
+
+export function loadActivePlanId(): string | null {
+  const v = readStorage(ACTIVE_PLAN_KEY);
+  return v !== null && v.trim().length > 0 ? v : null;
+}
+
+export function saveActivePlanId(id: string | null): void {
+  writeStorage(ACTIVE_PLAN_KEY, id);
+}
+
+/** Rencana aktif; fallback ke rencana pertama bila id tidak cocok. */
+export function resolveActivePlan(plans: TravelPlan[], activeId: string | null): TravelPlan {
+  if (plans.length === 0) return clonePlans(DEFAULT_PLANS)[0];
+  return plans.find((p) => p.id === activeId) ?? plans[0];
+}
+
+export function findPlan(plans: TravelPlan[], id: string | null): TravelPlan | null {
+  if (id === null) return null;
+  return plans.find((p) => p.id === id) ?? null;
+}
+
+/** Union kode rute semua leg (dedupe, urutan leg) — untuk topik MQTT. */
+export function planRouteCodes(plan: TravelPlan): string[] {
+  const out: string[] = [];
+  for (const leg of plan.legs) {
+    for (const r of leg.routes) {
+      if (!out.includes(r.code)) out.push(r.code);
+    }
+  }
+  return out;
+}
