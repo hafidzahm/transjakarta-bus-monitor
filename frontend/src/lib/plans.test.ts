@@ -48,10 +48,12 @@ describe("DEFAULT_PLANS (rencana kerja Mampang → Mega Kuningan)", () => {
     ]);
   });
 
-  it("Leg 2: Kuningan, 6K loop 'Kuningan dan Karet'", () => {
+  it("Leg 2: Kuningan, 6K loop 'Kuningan dan Karet' + tujuan default 'Karet' (v1.10.4)", () => {
     const leg = DEFAULT_PLANS[0].legs[1];
     expect(leg.stopCode).toBe("H00043P");
-    expect(leg.routes).toEqual([{ code: "6K", direction: "Kuningan dan Karet" }]);
+    expect(leg.routes).toEqual([
+      { code: "6K", direction: "Kuningan dan Karet", destination: "Karet" },
+    ]);
   });
 
   it("tidak ada 6B di rencana default (6B tidak melayani Kuningan)", () => {
@@ -276,6 +278,73 @@ describe("sanitizePlans — ikon emoji", () => {
           { id: "leg-g1", stopCode: "H00123P", stopName: "Mampang Prapatan", routes: [{ code: "7B" }] },
         ],
         destination: { stopCode: "B06782P", stopName: "Mampang 10", icon: "🏋️" },
+      },
+    ];
+    savePlans(plans);
+    expect(loadPlans()).toEqual(plans);
+  });
+});
+
+describe("sanitizePlans — tujuan per rute (v1.10.4, issue #33, Opsi B)", () => {
+  it("destination dipertahankan (trim); kosong/bukan string -> dihapus; rencana lama tanpa destination tetap valid", () => {
+    const raw = [
+      {
+        id: "p1",
+        name: "Dengan tujuan",
+        legs: [
+          {
+            id: "l1",
+            stopCode: "H00043P",
+            stopName: "K",
+            routes: [{ code: "6K", destination: " Karet " }],
+          },
+        ],
+        destination: { stopCode: "B02396P", stopName: "MK" },
+      },
+      {
+        id: "p2",
+        name: "Tanpa tujuan (versi lama)",
+        legs: [{ id: "l2", stopCode: "H00043P", stopName: "K", routes: [{ code: "6K" }] }],
+        destination: { stopCode: "B02396P", stopName: "MK" },
+      },
+      {
+        id: "p3",
+        name: "Tujuan kosong / bukan string",
+        legs: [
+          {
+            id: "l3",
+            stopCode: "H00043P",
+            stopName: "K",
+            routes: [
+              { code: "6K", destination: "   " },
+              { code: "6", destination: 123 },
+            ],
+          },
+        ],
+        destination: { stopCode: "B02396P", stopName: "MK" },
+      },
+    ];
+    const out = sanitizePlans(raw);
+    expect(out).toHaveLength(3);
+    expect(out[0].legs[0].routes).toEqual([{ code: "6K", destination: "Karet" }]);
+    expect(out[1].legs[0].routes).toEqual([{ code: "6K" }]);
+    expect(out[2].legs[0].routes).toEqual([{ code: "6K" }, { code: "6" }]);
+  });
+
+  it("round-trip simpan/muat mempertahankan destination", () => {
+    const plans: TravelPlan[] = [
+      {
+        id: "plan-x",
+        name: "Kerja",
+        legs: [
+          {
+            id: "leg-x1",
+            stopCode: "H00043P",
+            stopName: "Kuningan",
+            routes: [{ code: "6K", destination: "Karet" }],
+          },
+        ],
+        destination: { stopCode: "B02396P", stopName: "Mega Kuningan" },
       },
     ];
     savePlans(plans);

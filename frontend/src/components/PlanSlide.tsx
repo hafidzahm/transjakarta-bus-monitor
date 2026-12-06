@@ -84,6 +84,22 @@ function directionOptionsForRoute(
   return terminiForRoute(code, ROUTE_INFO);
 }
 
+/** Opsi tujuan per rute (v1.10.4, issue #33, Opsi B): terminus dari
+    nama panjang rute (seed) — mis. 6K: "Kuningan" dan "Karet"; 6:
+    "Ragunan" dan "Galunggung". Fallback ke headsign detail rute bila
+    terminus tidak ada. Dipakai dropdown "Tujuan" di form edit
+    (terpisah dari arah — arah sudah punya select-nya sendiri).
+    Memilih tujuan berarti: hanya bus yang tripHead-nya cocok dengan
+    tujuan itu yang ditampilkan untuk rute leg ini. */
+function destinationOptionsForRoute(
+  code: string,
+  detailsByRoute: Record<string, RouteDetail>,
+): string[] {
+  const termini = terminiForRoute(code, ROUTE_INFO);
+  if (termini.length) return termini;
+  return directionOptionsForRoute(code, detailsByRoute);
+}
+
 function etaNode(etaMin: number, bus: BusRecord, now: number) {
   const c = etaCellForMinutes(etaMin, bus.tsMs, now);
   if (c.display === "none") return <span>-</span>;
@@ -315,6 +331,32 @@ export function PlanSlide({
                     {directionOptionsForRoute(r.code, routeDetailsById).map((h) => (
                       <option key={h} value={h}>
                         {h}
+                      </option>
+                    ))}
+                  </select>
+                  {/* v1.10.4 (issue #33, Opsi B) — dropdown "Tujuan":
+                      hanya bus yang tripHead-nya cocok dengan tujuan
+                      ini yang ditampilkan untuk rute leg ini (mis. 6K
+                      di Kuningan: "Karet" = penaikan, "Kuningan" =
+                      penurunan doang). Kosong = semua tujuan. */}
+                  <select
+                    aria-label={`Tujuan rute ${r.code} (Leg ${li + 1})`}
+                    value={r.destination ?? ""}
+                    onChange={(e) =>
+                      updateLeg(leg.id, (l) => ({
+                        ...l,
+                        routes: l.routes.map((x) =>
+                          x.code === r.code
+                            ? { ...x, destination: e.target.value || undefined }
+                            : x,
+                        ),
+                      }))
+                    }
+                  >
+                    <option value="">Semua tujuan</option>
+                    {destinationOptionsForRoute(r.code, routeDetailsById).map((t) => (
+                      <option key={t} value={t}>
+                        {t}
                       </option>
                     ))}
                   </select>
