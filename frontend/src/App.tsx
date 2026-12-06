@@ -64,6 +64,7 @@ import {
   allPlanRouteCodes,
   loadActivePlanId,
   loadPlans,
+  planRouteCodes,
   saveActivePlanId,
   savePlans,
   type TravelPlan,
@@ -279,6 +280,9 @@ export function App() {
   // sekali (pengguna menghapus semuanya).
   const [plans, setPlans] = useState<TravelPlan[]>(() => loadPlans());
   const [activePlanId, setActivePlanId] = useState<string | null>(() => loadActivePlanId());
+  // v1.10.2 — page Detail Rencana (null = Home Rencana, daftar kartu).
+  // Dibuka dari ketuk kartu; menutupnya kembali ke Home Rencana.
+  const [detailPlanId, setDetailPlanId] = useState<string | null>(null);
   const selectedRoute: RouteSearchItem | null = selectedRouteCode
     ? routeList.find((r) => r.id === selectedRouteCode) || null
     : null;
@@ -318,6 +322,13 @@ export function App() {
   // (bukan hanya rencana aktif). Diperbarui efek `plans` di bawah;
   // applyCurrentTopics menggabungkannya dengan topik mode aktif.
   const planTopicsRef = useRef<string[]>([]);
+  // v1.10.2 — topik Detail Rencana: HANYA rute rencana yang sedang
+  // dibuka (kuota: lepas topik Halte + rencana lain saat Detail
+  // dibuka). Kosong = tidak ada Detail yang terbuka.
+  const detailPlanTopicsRef = useRef<string[]>([]);
+  // Sumber topik sebelum Detail dibuka (dipulihkan saat Detail ditutup,
+  // karena applyTopics menimpa topicsSourceRef dengan "plan").
+  const detailPrevSourceRef = useRef<string | null>(null);
   const mapTopicsRef = useRef<string[]>([]);
   const lastMapFetchRef = useRef<ViewportState | null>(null);
   const [mapViewport, setMapViewport] = useState<MapViewportReport | null>(null);
@@ -384,10 +395,17 @@ export function App() {
   // topik peta bila Peta aktif, topik patokan saja bila tidak.
   // v1.10.2 — ditambah topik rencana (gabungan rute semua rencana):
   // topik AKTIF = topik mode + topik rencana + topik peta (bila ada).
+  // Saat Detail Rencana terbuka, topik AKTIF = HANYA rute rencana itu
+  // (kuota: topik mode + rencana lain dilepas).
   // Satu-satunya penulis topik ke MQTT; setRefTopics/setMapTopics
   // hanya memperbarui sisi masing-masing lalu memanggil ini.
   const applyCurrentTopics = useCallback(
     (refSource: string) => {
+      const detail = detailPlanTopicsRef.current;
+      if (detail.length > 0) {
+        applyTopics([...detail], "plan");
+        return;
+      }
       const ref = refTopicsRef.current;
       const plan = planTopicsRef.current;
       const map = mapActiveRef.current ? mapTopicsRef.current : [];
@@ -847,11 +865,75 @@ export function App() {
   // (mode aktif + rencana). TIDAK memuat detail rute di sini
   // (kuota: detail rute hanya diambil di Detail Rencana, on-demand).
   // Bila tidak ada rencana (plans kosong), topik rencana kosong.
+  // Store dikosongkan saat daftar rencana berubah (pola lama): bus
+  // rute rencana yang dihapus tidak tertinggal sebagai stale.
   useEffect(() => {
+    storeRef.current.clear();
     planTopicsRef.current = buildRouteTopics(allPlanRouteCodes(plans));
     applyCurrentTopics(topicsSourceRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [plans]);
+
+  // v1.10.2 — Detail Rencana dibuka: PERSEMPIT topik MQTT ke rute
+  // rencana itu SAJA (lepas topik Halte + rencana lain; daftar bus
+  // Halte tidak tampil di halaman Detail) + muat detail rute rencana
+  // itu yang belum ada (on-demand, kuota). Ditutup: kembalikan ke
+  // gabungan (topik mode aktif + rute semua rencana). Store TIDAK
+  // dikosongkan di sini: bus rencana itu sudah ada di store (yang
+  // tampil di kartu) dan Detail memfilter ketat per rute rencana,
+  // jadi bus rute lain tidak bocor; mengosongkan justru membuat
+  // Detail sesaat kosong sampai pesan MQTT berikutnya. Akurasi: data
+  // live (posisi bus, ETA, "est. ke") berasal dari pesan MQTT,
+  // bukan dari detail rute — menunda detail rute tidak mengurangi
+  // akurasi yang tampil; klasifikasi arah di Detail memakai detail
+  // penuh yang baru dimuat.
+  useEffect(() => {
+    const plan = detailPlanId ? plans.find((p) => p.id === detailPlanId) ?? null : null;
+    if (!plan) {
+      if (detailPlanTopicsRef.current.length) {
+        detailPlanTopicsRef.current = [];
+        applyCurrentTopics(detailPrevSourceRef.current ?? topicsSourceRef.current);
+        detailPrevSourceRef.current = null;
+      }
+      return;
+    }
+    if (detailPrevSourceRef.current === null) {
+      detailPrevSourceRef.current = topicsSourceRef.current;
+    }
+    detailPlanTopicsRef.current = buildRouteTopics(planRouteCodes(plan));
+    applyCurrentTopics("plan");
+    // Muat detail rute rencana itu yang belum ada (fail-open bila
+    // fetch gagal: arah tidak difilter, bukan error).
+    let cancelled = false;
+    (async () => {
+      const codes = planRouteCodes(plan);
+      const missing = codes.filter((c) => !routeDetailsById[c]);
+      if (missing.length === 0) return;
+      try {
+        const results = await Promise.all(
+          missing.map(async (c) => {
+            try {
+              return [c, parseRouteDetail(await api.route(c))] as const;
+            } catch {
+              return null;
+            }
+          }),
+        );
+        if (cancelled) return;
+        const next: Record<string, RouteDetail> = {};
+        for (const r of results) if (r && r[1]) next[r[0]] = r[1];
+        if (Object.keys(next).length > 0) {
+          setRouteDetailsById((prev) => ({ ...prev, ...next }));
+        }
+      } catch {
+        // Abaikan — arah tidak difilter (fail-open).
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detailPlanId, plans]);
 
   // v1.10.0 — simpan rencana (baru atau hasil ubah): upsert by id,
   // persist ke localStorage, jadikan aktif. Dipakai PlanSlide.
@@ -866,10 +948,13 @@ export function App() {
 
   // v1.10.0 — hapus rencana: bila yang dihapus adalah rencana aktif,
   // aktifkan rencana pertama yang tersisa (atau null bila habis).
+  // v1.10.2 — bila yang dihapus sedang dibuka di Detail Rencana,
+  // tutup Detail-nya (kembali ke Home Rencana).
   const deletePlan = (id: string) => {
     const next = plans.filter((p) => p.id !== id);
     setPlans(next);
     savePlans(next);
+    if (detailPlanId === id) setDetailPlanId(null);
     if (activePlanId === id) {
       const nextActive = next.length > 0 ? next[0].id : null;
       setActivePlanId(nextActive);
@@ -1597,6 +1682,12 @@ export function App() {
         <p className="subtitle">Data live dari MQTT Transjakarta · Estimasi selalu berlabel sumber</p>
       </div>
       <main>
+        {/* v1.10.2 — Detail Rencana menggantikan tampilan utama:
+            panel pencarian + daftar bus disembunyikan saat Detail
+            terbuka (daftar bus Halte tidak tampil di sana); seksi
+            Rencana di bawah tetap terpasang, jadi state form
+            PlanSlide utuh saat pindah Detail <-> form. */}
+        {!detailPlanId && (
         <section className="panel" aria-label="Pencarian">
           {/* v1.3.0 — carousel kartu pencarian (Halte <-> Rute, geser
               loop, keputusan Abdul 20:47 WIB). Kartu Halte = yang ada
@@ -1792,17 +1883,21 @@ export function App() {
             </div>
           )}
         </section>
+        )}
 
         {/* v1.10.2 — seksi Rencana (issue #29): selalu tampil, tepat
             di bawah panel carousel (sebelum daftar bus). Bukan lagi
             slide carousel dan bukan lagi mode daftar — daftar bus di
-            bawah tetap daftar Halte/Rute/Koridor seperti biasa. */}
+            bawah tetap daftar Halte/Rute/Koridor seperti biasa. Saat
+            Detail Rencana terbuka, seksi ini menampilkan page Detail
+            (panel + daftar bus di atas/bawah disembunyikan). */}
         <section id="rencana" aria-label="Rencana perjalanan">
           <h2>Rencana</h2>
           <PlanSlide
             plans={plans}
-            activePlanId={activePlanId}
-            onSelectPlan={setActivePlanId}
+            detailPlanId={detailPlanId}
+            onOpenDetailPlan={setDetailPlanId}
+            onCloseDetailPlan={() => setDetailPlanId(null)}
             onSavePlan={savePlan}
             onDeletePlan={deletePlan}
             stopList={stopList}
@@ -1818,6 +1913,7 @@ export function App() {
           />
         </section>
 
+        {!detailPlanId && (
         <section id="bus-table" aria-label={view === "list" ? "Daftar bus live" : "Tabel bus live"}>
           {/* v1.2.14 — judul daftar bus jadi nama patokan saja, atas
               perintah Abdul 20:09 WIB ("ininya 'Mampang Prapatan'
@@ -2016,6 +2112,7 @@ export function App() {
             </p>
           )}
         </section>
+        )}
 
         {devMode && (
           <section className="panel" aria-label="Mode developer">

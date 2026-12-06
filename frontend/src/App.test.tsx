@@ -256,9 +256,12 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     // Carousel kembali 3 kartu (tanpa Rencana); seksi Rencana selalu tampil.
     expect(document.querySelectorAll(".search-carousel-dot")).toHaveLength(3);
     expect(screen.queryByRole("button", { name: "Kartu Rencana" })).toBeNull();
-    expect(screen.getByText("Mulai di Halte Mampang Prapatan")).toBeInTheDocument();
-    expect(screen.getByText("di Halte Kuningan transfer ke rute 6K")).toBeInTheDocument();
-    expect(screen.getByText("Turun di Mega Kuningan")).toBeInTheDocument();
+    // v1.10.2 — Home Rencana = daftar kartu ringkas (judul + est. ke
+    // + emoji; judul leg / "Turun di" hanya ada di Detail Rencana).
+    expect(screen.getByText("Kerja — Mampang → Mega Kuningan")).toBeInTheDocument();
+    expect(screen.queryByText("Mulai di Halte Mampang Prapatan")).toBeNull();
+    expect(screen.queryByText("Turun di Mega Kuningan")).toBeNull();
+    expect(screen.getAllByText("est. ke —")).toHaveLength(2);
     expect(screen.getByRole("heading", { name: "Rencana" })).toBeInTheDocument();
     // Topik subscribe = gabungan topik mode + rute semua rencana (6/6A/6H/6K).
     await vi.waitFor(() => {
@@ -282,7 +285,7 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     unmount();
   });
 
-  it("v1.10.1 — pesan live di seksi Rencana: tiap leg 3 bus teratas + ETA (bus ke-4 tidak tampil)", async () => {
+  it("v1.10.2 — pesan live di kartu Rencana (1 bus/leg) + Detail Rencana (3 bus/leg) + klik bus → Detail Bus", async () => {
     const { unmount } = render(<App />);
     expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
     const connectMock = (mqtt as any).connect;
@@ -314,20 +317,51 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     send("BMP-64", "6", { H00123P: 12 }, "H00123P-Mampang Prapatan");
     send("BMP-6K1", "6K", { H00043P: 7 }, "H00043P-Kuningan");
     // Render throttle 3 detik: ETA leg tampil paling lambat ~3 detik.
-    // v1.10.2 — asersi dibatasi ke seksi #rencana: daftar bus Halte di
-    // bawah menampilkan bus yang sama (mis. "2 min", "BMP-64"), jadi
-    // query dokumen-luas jadi ambigu ("Found multiple elements").
+    // Asersi dibatasi ke seksi #rencana: daftar bus Halte di bawah
+    // menampilkan bus yang sama (mis. "2 min", "BMP-64"), jadi query
+    // dokumen-luas jadi ambigu ("Found multiple elements").
     const rencana = document.querySelector("#rencana") as HTMLElement;
+    // Kartu ringkas: hanya bus tercepat per leg (2 min + 7 min) +
+    // est. ke fallback ke ETA halte naik (tanpa ETA ke tujuan).
     expect(await within(rencana).findByText("2 min", {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(within(rencana).getByText("7 min")).toBeInTheDocument();
+    expect(within(rencana).getByText("est. ke 2 min")).toBeInTheDocument();
+    expect(within(rencana).getByText("est. ke 7 min")).toBeInTheDocument();
+    expect(within(rencana).queryByText("5 min")).toBeNull();
+    expect(within(rencana).queryByText("9 min")).toBeNull();
+    expect(within(rencana).queryByText("BMP-61")).toBeNull();
+    expect(within(rencana).queryByText("BMP-64")).toBeNull();
+    // Ketuk kartu -> Detail Rencana menggantikan tampilan utama
+    // (panel carousel + daftar bus Halte disembunyikan).
+    fireEvent.click(
+      within(rencana).getByRole("button", { name: "Detail rencana Kerja — Mampang → Mega Kuningan" }),
+    );
+    expect(screen.getByText("Mulai di Halte Mampang Prapatan")).toBeInTheDocument();
+    expect(screen.getByText("di Halte Kuningan transfer ke rute 6K")).toBeInTheDocument();
+    expect(screen.getByText("Turun di Mega Kuningan")).toBeInTheDocument();
+    expect(document.querySelector("#bus-table")).toBeNull();
+    expect(document.querySelector(".search-carousel-dot")).toBeNull();
+    // Detail: 3 bus per leg (2/5/9 min) + est. ke per bus ("—" di
+    // sini karena pesan tes tanpa ETA ke halte tujuan leg).
     expect(within(rencana).getByText("5 min")).toBeInTheDocument();
     expect(within(rencana).getByText("9 min")).toBeInTheDocument();
-    expect(within(rencana).getByText("7 min")).toBeInTheDocument();
-    expect(within(rencana).queryByText("12 min")).toBeNull();
     expect(within(rencana).getByText("BMP-61")).toBeInTheDocument();
     expect(within(rencana).getByText("BMP-62")).toBeInTheDocument();
     expect(within(rencana).getByText("BMP-63")).toBeInTheDocument();
     expect(within(rencana).queryByText("BMP-64")).toBeNull();
-    expect(within(rencana).getByText("BMP-6K1")).toBeInTheDocument();
+    expect(within(rencana).getAllByText("est. ke —").length).toBeGreaterThan(0);
+    // Klik baris bus di Detail -> page Detail Bus.
+    fireEvent.click(within(rencana).getByRole("button", { name: /BMP-62/ }));
+    expect(document.querySelector("#rencana")).toBeNull();
+    expect(screen.getByText("BMP-62")).toBeInTheDocument();
+    // Kembali dari Detail Bus -> kembali ke Detail Rencana.
+    fireEvent.click(screen.getByRole("button", { name: "Kembali" }));
+    expect(screen.getByText("Mulai di Halte Mampang Prapatan")).toBeInTheDocument();
+    // Kembali dari Detail Rencana -> Home Rencana (kartu + daftar bus).
+    fireEvent.click(screen.getByRole("button", { name: "← Kembali" }));
+    expect(screen.getByText("Kerja — Mampang → Mega Kuningan")).toBeInTheDocument();
+    expect(document.querySelector("#bus-table")).not.toBeNull();
+    expect(document.querySelector(".search-carousel-dot")).not.toBeNull();
     unmount();
   });
 
@@ -351,11 +385,13 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     localStorage.setItem("tjActivePlanId", "plan-pulang");
     const { unmount } = render(<App />);
     expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
-    // Seksi Rencana selalu tampil (bukan lagi slide carousel ke-4).
-    expect(screen.getByText("Mulai di Halte Mega Kuningan")).toBeInTheDocument();
-    expect(screen.getByText("Turun di Mampang Prapatan")).toBeInTheDocument();
-    const select = screen.getByLabelText("Rencana aktif") as HTMLSelectElement;
-    expect(select.value).toBe("plan-pulang");
+    // Seksi Rencana selalu tampil (bukan lagi slide carousel ke-4);
+    // rencana tersimpan tampil sebagai kartu (tanpa dropdown aktif).
+    expect(screen.getByText("Pulang")).toBeInTheDocument();
+    expect(screen.queryByText("Mulai di Halte Mega Kuningan")).toBeNull();
+    expect(screen.queryByText("Turun di Mampang Prapatan")).toBeNull();
+    expect(screen.queryByLabelText("Rencana aktif")).toBeNull();
+    expect(localStorage.getItem("tjActivePlanId")).toBe("plan-pulang");
     unmount();
   });
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { BusRecord } from "./bus";
-import { nextBusesForLeg } from "./planEta";
-import type { PlanLeg } from "./plans";
+import { destEtaOfBus, legDestinationCode, nextBusesForLeg } from "./planEta";
+import { DEFAULT_PLANS, type PlanLeg } from "./plans";
 import type { RouteDetail } from "./routeDirections";
 
 // Detail rute 6 minimal (urutan terverifikasi dari route-6.json):
@@ -175,5 +175,29 @@ describe("nextBusesForLeg", () => {
       "6": DETAIL_6,
     });
     expect(out.map((x) => x.bus.id)).toEqual(["salah", "benar"]);
+  });
+});
+
+describe("legDestinationCode + destEtaOfBus (est. ke per leg, v1.10.2)", () => {
+  it("tujuan leg 1 = halte leg 2 (transfer); tujuan leg terakhir = tujuan rencana", () => {
+    const plan = DEFAULT_PLANS[0];
+    expect(legDestinationCode(plan, 0)).toBe("H00043P");
+    expect(legDestinationCode(plan, 1)).toBe("B02396P");
+  });
+
+  it("destEtaOfBus: ETA bus ke halte tujuan dari eta_by_parent_stop_id", () => {
+    const b = outboundBus("x", 2);
+    b.etaByParent = { H00123P: 2, H00043P: 12 };
+    expect(destEtaOfBus(b, "H00043P")).toBe(12);
+    expect(destEtaOfBus(b, "B02396P")).toBeNull();
+  });
+
+  it("destEtaOfBus: tanpa ETA ke tujuan / ETA negatif -> null (fallback pemanggil)", () => {
+    const noEta = outboundBus("tanpa", 5);
+    delete (noEta as { etaByParent?: unknown }).etaByParent;
+    expect(destEtaOfBus(noEta, "H00043P")).toBeNull();
+    const passed = outboundBus("lewat", 5);
+    passed.etaByParent = { H00043P: -1 };
+    expect(destEtaOfBus(passed, "H00043P")).toBeNull();
   });
 });
