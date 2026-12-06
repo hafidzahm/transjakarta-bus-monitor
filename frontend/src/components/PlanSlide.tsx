@@ -16,9 +16,10 @@
 // Catatan: RefSearch/RouteSearch dipakai dengan `idPrefix` unik per
 // field (v1.10.0) — id default-nya ("refSearch"/"routeSearch") hanya
 // untuk pemakaian tunggal di slide Halte/Rute.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ROUTE_INFO, type SeedStop } from "../data/seeds";
 import { etaCellForMinutes, terminiForRoute, type BusRecord } from "../lib/bus";
+import { goBackEntries, planStateOf, pushPlanHistoryState, replacePlanHistoryState } from "../lib/detailHistory";
 import { destEtaOfBus, legDestinationCode, nextBusesForLeg } from "../lib/planEta";
 import { newLegId, newPlanId, sanitizeIcon, type PlanLeg, type TravelPlan } from "../lib/plans";
 import type { RouteDetail } from "../lib/routeDirections";
@@ -125,6 +126,51 @@ export function PlanSlide({
 }: PlanSlideProps) {
   const [draft, setDraft] = useState<TravelPlan | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  // v1.10.3 (issue #31) — entri history untuk form Edit Rencana
+  // (tombol back HP), pola yang sama seperti Detail Bus (v1.9.5):
+  // buka form -> pushState { tjPlanEdit: draftId }; popstate -> tutup
+  // form dulu (kembali ke Detail bila dibuka dari sana, atau ke
+  // daftar bila dibuka dari daftar). Urutan back: Edit -> Detail ->
+  // daftar Rencana -> (baru keluar aplikasi di tampilan utama).
+  // Ref (bukan state) supaya handler popstate tidak stale; cermin
+  // draft supaya handler selalu membaca nilai kini.
+  const planEditHistoryRef = useRef(false); // entry Edit ada di stack?
+  const draftRef = useRef<TravelPlan | null>(null);
+  draftRef.current = draft;
+  const openDraft = (d: TravelPlan) => {
+    draftRef.current = d;
+    setDraft(d);
+    // Satu entry history per form (replace bila sudah ada).
+    if (planEditHistoryRef.current) replacePlanHistoryState({ tjPlanEdit: d.id });
+    else planEditHistoryRef.current = pushPlanHistoryState({ tjPlanEdit: d.id });
+  };
+  const closeDraftViaUI = () => {
+    // Mekanisme B (seperti closeDetail/closePlanDetail): state
+    // dibersihkan langsung, lalu pop entri history supaya tidak basi.
+    // Bila pushState dulu gagal (entry tidak ada), jangan panggil
+    // history.back().
+    const hadEntry = planEditHistoryRef.current;
+    planEditHistoryRef.current = false;
+    draftRef.current = null;
+    setDraft(null);
+    if (hadEntry) goBackEntries(1);
+  };
+  // v1.10.3 — tombol back HP/browser di form Edit: popstate menutup
+  // form (tanpa history.back() — kita sudah sedang kembali). Bila
+  // state baru masih entry Edit (tidak mungkin saat pop, tapi aman),
+  // form tetap terbuka.
+  useEffect(() => {
+    const h = (e: PopStateEvent) => {
+      if (!draftRef.current) return;
+      const st = planStateOf(e.state);
+      if (st && st.tjPlanEdit) return;
+      planEditHistoryRef.current = false;
+      draftRef.current = null;
+      setDraft(null);
+    };
+    window.addEventListener("popstate", h);
+    return () => window.removeEventListener("popstate", h);
+  }, []);
 
   // v1.10.2 (Bug A, issue #29) — teruskan stop LENGKAP dari stopList
   // (bawa lat/lon bila ada) sebagai refStop RefSearch, supaya
@@ -151,7 +197,7 @@ export function PlanSlide({
           Mampang → Kuningan → Mega Kuningan.
         </p>
         <div className="btn-row">
-          <button type="button" className="btn btn-primary" onClick={() => setDraft(blankPlan())}>
+          <button type="button" className="btn btn-primary" onClick={() => openDraft(blankPlan())}>
             Buat rencana
           </button>
         </div>
@@ -342,12 +388,12 @@ export function PlanSlide({
             disabled={!valid}
             onClick={() => {
               onSavePlan(draft);
-              setDraft(null);
+              closeDraftViaUI();
             }}
           >
             Simpan rencana
           </button>
-          <button type="button" className="btn" onClick={() => setDraft(null)}>
+          <button type="button" className="btn" onClick={() => closeDraftViaUI()}>
             Batal
           </button>
         </div>
@@ -373,7 +419,7 @@ export function PlanSlide({
             className="btn"
             onClick={() => {
               setConfirmDeleteId(null);
-              setDraft(clonePlan(detailPlan));
+              openDraft(clonePlan(detailPlan));
             }}
           >
             Ubah
@@ -481,7 +527,7 @@ export function PlanSlide({
                   onClick={(e) => {
                     e.stopPropagation();
                     setConfirmDeleteId(null);
-                    setDraft(clonePlan(plan));
+                    openDraft(clonePlan(plan));
                   }}
                 >
                   Ubah
@@ -591,7 +637,7 @@ export function PlanSlide({
           className="btn btn-primary"
           onClick={() => {
             setConfirmDeleteId(null);
-            setDraft(blankPlan());
+            openDraft(blankPlan());
           }}
         >
           Tambah rencana

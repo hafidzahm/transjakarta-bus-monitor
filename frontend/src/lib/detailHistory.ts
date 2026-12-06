@@ -58,3 +58,44 @@ export function goBackEntries(n: number): void {
     /* abaikan */
   }
 }
+
+// v1.10.3 (issue #31) — entri history untuk Detail Rencana + form
+// Edit Rencana (tombol back HP). Bentuk state yang disimpan:
+//   Detail: { tjPlan: planId }
+//   Edit:   { tjPlanEdit: draftId }
+// Satu entry per lapisan; urutan pop alami (Edit dulu, lalu Detail).
+// Marker ini BERBEDA dari tjDetail (Detail Bus) supaya handler
+// popstate masing-masing hanya bereaksi pada entrinya sendiri:
+// detailStateOf mengabaikan entri rencana (tanpa tjDetail), dan
+// planStateOf mengabaikan entri Detail Bus (tanpa tjPlan/tjPlanEdit).
+export interface PlanHistoryState {
+  tjPlan?: string;
+  tjPlanEdit?: string;
+}
+
+export function planStateOf(state: unknown): PlanHistoryState | null {
+  if (!state || typeof state !== "object") return null;
+  const s = state as Record<string, unknown>;
+  const out: PlanHistoryState = {};
+  if (typeof s.tjPlan === "string" && s.tjPlan) out.tjPlan = s.tjPlan;
+  if (typeof s.tjPlanEdit === "string" && s.tjPlanEdit) out.tjPlanEdit = s.tjPlanEdit;
+  return out.tjPlan || out.tjPlanEdit ? out : null;
+}
+
+export function pushPlanHistoryState(state: PlanHistoryState): boolean {
+  try {
+    window.history.pushState(state, "");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function replacePlanHistoryState(state: PlanHistoryState): boolean {
+  try {
+    window.history.replaceState(state, "");
+    return true;
+  } catch {
+    return false;
+  }
+}

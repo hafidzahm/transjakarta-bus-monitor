@@ -387,6 +387,49 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     unmount();
   });
 
+  it("v1.10.3 — tombol Kembali HP (popstate) di Detail + Edit Rencana: Edit -> Detail -> daftar", async () => {
+    const { unmount } = render(<App />);
+    expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
+    // Pindah ke slide Rencana.
+    fireEvent.click(screen.getByRole("button", { name: "Kartu Rencana" }));
+    expect(screen.getByText("Kerja — Mampang → Mega Kuningan")).toBeInTheDocument();
+    // Buka Detail Rencana (ketuk kartu) -> back HP -> kembali ke daftar kartu.
+    // (Judul rencana ada di Detail juga sebagai h3, jadi tunggu teks
+    // khas Detail yang hilang, bukan judul yang muncul.)
+    fireEvent.click(screen.getByRole("button", { name: "Detail rencana Kerja — Mampang → Mega Kuningan" }));
+    expect(screen.getByText("Mulai di Halte Mampang Prapatan")).toBeInTheDocument();
+    window.history.back();
+    await vi.waitFor(() => {
+      expect(screen.queryByText("Mulai di Halte Mampang Prapatan")).toBeNull();
+    });
+    expect(screen.getByText("Kerja — Mampang → Mega Kuningan")).toBeInTheDocument();
+    // Buka form Edit dari daftar -> back HP -> kembali ke daftar (form tertutup).
+    fireEvent.click(screen.getByRole("button", { name: "Ubah" }));
+    expect(screen.getByLabelText("Nama rencana:")).toBeInTheDocument();
+    window.history.back();
+    await vi.waitFor(() => {
+      expect(screen.queryByLabelText("Nama rencana:")).toBeNull();
+    });
+    expect(screen.getByText("Kerja — Mampang → Mega Kuningan")).toBeInTheDocument();
+    // Buka Detail -> Ubah (Edit dari Detail) -> back -> kembali ke
+    // Detail; back lagi -> kembali ke daftar. Urutan: Edit -> Detail -> daftar.
+    fireEvent.click(screen.getByRole("button", { name: "Detail rencana Kerja — Mampang → Mega Kuningan" }));
+    expect(screen.getByText("Mulai di Halte Mampang Prapatan")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Ubah" }));
+    expect(screen.getByLabelText("Nama rencana:")).toBeInTheDocument();
+    window.history.back();
+    await vi.waitFor(() => {
+      expect(screen.queryByLabelText("Nama rencana:")).toBeNull();
+    });
+    expect(screen.getByText("Mulai di Halte Mampang Prapatan")).toBeInTheDocument();
+    window.history.back();
+    await vi.waitFor(() => {
+      expect(screen.queryByText("Mulai di Halte Mampang Prapatan")).toBeNull();
+    });
+    expect(screen.getByText("Kerja — Mampang → Mega Kuningan")).toBeInTheDocument();
+    unmount();
+  });
+
   it("v1.10.0 — rencana tersimpan (tjPlans/tjActivePlanId) pulih setelah render ulang", async () => {
     const custom = [
       {
