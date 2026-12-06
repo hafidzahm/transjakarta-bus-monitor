@@ -243,7 +243,7 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     unmount();
   });
 
-  it("v1.10.2 — seksi Rencana: selalu tampil di bawah carousel, rencana default tampil, topik = gabungan mode + semua rencana", async () => {
+  it("v1.10.3 — Rencana slide ke-4 carousel: kartu hanya di slide 4, topik per mode (tanpa gabungan)", async () => {
     const { unmount } = render(<App />);
     expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
     const connectMock = (mqtt as any).connect;
@@ -253,9 +253,27 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     // supaya applyTopics benar-benar memanggil subscribe.
     client.connected = true;
     onHandler(client, "connect")();
-    // Carousel kembali 3 kartu (tanpa Rencana); seksi Rencana selalu tampil.
-    expect(document.querySelectorAll(".search-carousel-dot")).toHaveLength(3);
-    expect(screen.queryByRole("button", { name: "Kartu Rencana" })).toBeNull();
+    const activeSlide = () => document.querySelector('.search-carousel-slide[aria-hidden="false"]') as HTMLElement;
+    const subscribeCalls = () => (client.subscribe as any).mock.calls as unknown[][];
+    // Carousel 4 kartu (Halte/Rute/Koridor/Rencana); kartu Rencana
+    // TIDAK tampil di slide Halte (hanya di slide ke-4).
+    expect(document.querySelectorAll(".search-carousel-dot")).toHaveLength(4);
+    expect(activeSlide().textContent).not.toContain("Kerja — Mampang → Mega Kuningan");
+    // Topik mode Halte = topik patokan saja (tanpa rute rencana):
+    // tunggu subscribe patokan (mock /api/topics mengembalikan 7B
+    // untuk Mampang), lalu pastikan belum ada topik 6K (rute rencana
+    // yang tidak lewat patokan).
+    await vi.waitFor(() => {
+      expect(subscribeCalls().some((c) => (c[0] as string[]).includes("/mobile_armada/+/7B/#"))).toBe(true);
+    });
+    expect(subscribeCalls().some((c) => (c[0] as string[]).includes("/mobile_armada/+/6K/#"))).toBe(false);
+    // Pindah ke slide Rencana (dot ke-4): kartu tampil + topik
+    // berubah jadi rute semua rencana (termasuk 6K).
+    fireEvent.click(screen.getByRole("button", { name: "Kartu Rencana" }));
+    expect(activeSlide().textContent).toContain("Kerja — Mampang → Mega Kuningan");
+    await vi.waitFor(() => {
+      expect(subscribeCalls().some((c) => (c[0] as string[]).includes("/mobile_armada/+/6K/#"))).toBe(true);
+    });
     // v1.10.2 — Home Rencana = daftar kartu ringkas (judul + est. ke
     // + emoji; judul leg / "Turun di" hanya ada di Detail Rencana).
     expect(screen.getByText("Kerja — Mampang → Mega Kuningan")).toBeInTheDocument();
@@ -263,16 +281,8 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     expect(screen.queryByText("Turun di Mega Kuningan")).toBeNull();
     expect(screen.getAllByText("est. ke —")).toHaveLength(2);
     expect(screen.getByRole("heading", { name: "Rencana" })).toBeInTheDocument();
-    // Topik subscribe = gabungan topik mode + rute semua rencana (6/6A/6H/6K).
-    await vi.waitFor(() => {
-      const calls = (client.subscribe as any).mock.calls as unknown[][];
-      const planCall = calls.find((c) =>
-        ["/mobile_armada/+/6/#", "/mobile_armada/+/6A/#", "/mobile_armada/+/6H/#", "/mobile_armada/+/6K/#"].every(
-          (t) => (c[0] as string[]).includes(t),
-        ),
-      );
-      expect(planCall).toBeTruthy();
-    });
+    // Tombol Filter tidak tampil di slide Rencana.
+    expect(screen.queryByRole("button", { name: /Filter/ })).toBeNull();
     // Ubah nama lewat form -> tersimpan ke localStorage (savePlan App).
     fireEvent.click(screen.getByRole("button", { name: "Ubah" }));
     const nameInput = screen.getByLabelText("Nama rencana:") as HTMLInputElement;
@@ -285,7 +295,7 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     unmount();
   });
 
-  it("v1.10.2 — pesan live di kartu Rencana (1 bus/leg) + Detail Rencana (3 bus/leg) + klik bus → Detail Bus", async () => {
+  it("v1.10.3 — pesan live di kartu Rencana (1 bus/leg) + Detail Rencana (3 bus/leg) + klik bus → Detail Bus", async () => {
     const { unmount } = render(<App />);
     expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
     const connectMock = (mqtt as any).connect;
@@ -293,7 +303,12 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     const client = connectMock.mock.results[0].value;
     client.connected = true;
     onHandler(client, "connect")();
-    // Seksi Rencana selalu tampil (bukan lagi slide carousel ke-4).
+    // v1.10.3 — Rencana adalah slide carousel ke-4: pindah ke slide
+    // Rencana DULU (dot ke-4), baru kirim pesan live — efek ganti
+    // kartu mengosongkan store, jadi pesan yang dikirim sebelum pindah
+    // akan terhapus.
+    fireEvent.click(screen.getByRole("button", { name: "Kartu Rencana" }));
+    expect(document.querySelector("#bus-table")).toBeNull();
     const send = (bodyNo: string, route: string, etaByParent: Record<string, number>, nextStops: string) => {
       onHandler(client, "message")(
         `/mobile_armada/0021-0020/${bodyNo}`,
@@ -331,8 +346,10 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     expect(within(rencana).queryByText("9 min")).toBeNull();
     expect(within(rencana).queryByText("BMP-61")).toBeNull();
     expect(within(rencana).queryByText("BMP-64")).toBeNull();
-    // Ketuk kartu -> Detail Rencana menggantikan tampilan utama
-    // (panel carousel + daftar bus Halte disembunyikan).
+    // Ketuk kartu -> Detail Rencana: daftar bus tetap tersembunyi,
+    // tapi panel carousel TETAP tampil (PlanSlide di dalamnya) dengan
+    // carousel dimatikan (titik-titik disabled) supaya tidak bisa
+    // geser keluar dari Detail.
     fireEvent.click(
       within(rencana).getByRole("button", { name: "Detail rencana Kerja — Mampang → Mega Kuningan" }),
     );
@@ -340,7 +357,8 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     expect(screen.getByText("di Halte Kuningan transfer ke rute 6K")).toBeInTheDocument();
     expect(screen.getByText("Turun di Mega Kuningan")).toBeInTheDocument();
     expect(document.querySelector("#bus-table")).toBeNull();
-    expect(document.querySelector(".search-carousel-dot")).toBeNull();
+    expect(document.querySelectorAll(".search-carousel-dot")).toHaveLength(4);
+    expect(screen.getByRole("button", { name: "Kartu Rencana" })).toBeDisabled();
     // Detail: 3 bus per leg (2/5/9 min) + est. ke per bus ("—" di
     // sini karena pesan tes tanpa ETA ke halte tujuan leg).
     expect(within(rencana).getByText("5 min")).toBeInTheDocument();
@@ -357,11 +375,15 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     // Kembali dari Detail Bus -> kembali ke Detail Rencana.
     fireEvent.click(screen.getByRole("button", { name: "Kembali" }));
     expect(screen.getByText("Mulai di Halte Mampang Prapatan")).toBeInTheDocument();
-    // Kembali dari Detail Rencana -> Home Rencana (kartu + daftar bus).
+    // Kembali dari Detail Rencana -> Home Rencana (kartu); tetap di
+    // slide Rencana, jadi daftar bus masih tersembunyi; carousel aktif
+    // lagi (titik bisa diklik) — geser ke Halte memunculkan daftar bus.
     fireEvent.click(screen.getByRole("button", { name: "← Kembali" }));
     expect(screen.getByText("Kerja — Mampang → Mega Kuningan")).toBeInTheDocument();
+    expect(document.querySelector("#bus-table")).toBeNull();
+    expect(screen.getByRole("button", { name: "Kartu Rencana" })).not.toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Kartu Halte" }));
     expect(document.querySelector("#bus-table")).not.toBeNull();
-    expect(document.querySelector(".search-carousel-dot")).not.toBeNull();
     unmount();
   });
 
@@ -385,8 +407,10 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     localStorage.setItem("tjActivePlanId", "plan-pulang");
     const { unmount } = render(<App />);
     expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
-    // Seksi Rencana selalu tampil (bukan lagi slide carousel ke-4);
-    // rencana tersimpan tampil sebagai kartu (tanpa dropdown aktif).
+    // v1.10.3 — Rencana adalah slide carousel ke-4: pindah ke slide
+    // Rencana dulu; rencana tersimpan tampil sebagai kartu (tanpa
+    // dropdown aktif).
+    fireEvent.click(screen.getByRole("button", { name: "Kartu Rencana" }));
     expect(screen.getByText("Pulang")).toBeInTheDocument();
     expect(screen.queryByText("Mulai di Halte Mega Kuningan")).toBeNull();
     expect(screen.queryByText("Turun di Mampang Prapatan")).toBeNull();

@@ -239,6 +239,10 @@ export function App() {
   // aktif; bila kartu Rute aktif tapi belum ada rute terpilih, daftar
   // KOSONG + pesan "pilih rute dulu" (keputusan Abdul 20:47 WIB).
   const [cardIndex, setCardIndex] = useState(0);
+  // Cermin cardIndex untuk closure efek (efek `plans` perlu tahu mode
+  // saat ini tanpa masuk ke deps-nya).
+  const cardIndexRef = useRef(cardIndex);
+  cardIndexRef.current = cardIndex;
   const [selectedRouteCode, setSelectedRouteCode] = useState<string | null>(() => {
     try {
       return localStorage.getItem("tjSelectedRoute") || null;
@@ -271,13 +275,18 @@ export function App() {
   // v1.9.2 (M8) — padanan routeDetailLoading untuk koridor.
   const [corridorDetailLoading, setCorridorDetailLoading] = useState(false);
   const isCorridorMode = cardIndex === 2;
+  // v1.10.3 (issue #31) — Rencana KEMBALI jadi slide carousel ke-4
+  // (cardIndex 3 = Rencana); konten Rencana (daftar kartu + form +
+  // Detail) adalah anak ke-4 carousel, bukan lagi seksi selalu tampil.
+  // Topik MQTT PER MODE tanpa gabungan: di mode Rencana topik =
+  // rute SEMUA rencana (diatur efek ganti kartu); di mode lain topik
+  // rencana TIDAK tersubscribe (lihat applyCurrentTopics).
+  const isPlanMode = cardIndex === 3;
   // v1.10.0 — Rencana (issue #25); v1.10.2 (issue #29): Rencana
   // KELUAR dari carousel — seksi sendiri di bawah panel carousel
-  // (selalu tampil, daftar kartu). Rencana tersimpan di localStorage
-  // (tjPlans + tjActivePlanId, dipertahankan untuk kompatibilitas).
-  // Topik MQTT = gabungan topik mode aktif + rute SEMUA rencana
-  // (efek `plans` di bawah); plans kosong = belum ada rencana sama
-  // sekali (pengguna menghapus semuanya).
+  // (selalu tampil, daftar kartu). v1.10.3: masuk lagi sebagai slide
+  // ke-4 carousel. Rencana tersimpan di localStorage (tjPlans +
+  // tjActivePlanId, dipertahankan untuk kompatibilitas).
   const [plans, setPlans] = useState<TravelPlan[]>(() => loadPlans());
   const [activePlanId, setActivePlanId] = useState<string | null>(() => loadActivePlanId());
   // v1.10.2 — page Detail Rencana (null = Home Rencana, daftar kartu).
@@ -393,10 +402,13 @@ export function App() {
 
   // v1.6.0 — tulis topik AKTIF ke MQTT: gabungan topik patokan +
   // topik peta bila Peta aktif, topik patokan saja bila tidak.
-  // v1.10.2 — ditambah topik rencana (gabungan rute semua rencana):
-  // topik AKTIF = topik mode + topik rencana + topik peta (bila ada).
-  // Saat Detail Rencana terbuka, topik AKTIF = HANYA rute rencana itu
-  // (kuota: topik mode + rencana lain dilepas).
+  // v1.10.3 (issue #31) — topik PER MODE tanpa gabungan/union lagi:
+  // topik AKTIF = topik mode (ref) + topik peta (bila ada). Topik
+  // rencana TIDAK lagi digabung ke mode Halte/Rute/Koridor; di mode
+  // Rencana, topik ref ITU SENDIRI adalah rute semua rencana (efek
+  // ganti kartu memanggil setRefTopics(planTopicsRef)). Saat Detail
+  // Rencana terbuka, topik AKTIF = HANYA rute rencana itu (kuota:
+  // topik mode + rencana lain dilepas).
   // Satu-satunya penulis topik ke MQTT; setRefTopics/setMapTopics
   // hanya memperbarui sisi masing-masing lalu memanggil ini.
   const applyCurrentTopics = useCallback(
@@ -407,10 +419,8 @@ export function App() {
         return;
       }
       const ref = refTopicsRef.current;
-      const plan = planTopicsRef.current;
       const map = mapActiveRef.current ? mapTopicsRef.current : [];
       const merged = [...ref];
-      for (const t of plan) if (!merged.includes(t)) merged.push(t);
       for (const t of map) if (!merged.includes(t)) merged.push(t);
       applyTopics(merged, mapActiveRef.current && map.length ? "map" : refSource);
     },
@@ -774,6 +784,15 @@ export function App() {
       }
       setFilterDir("ALL");
       setFilterGeo("ALL");
+    } else if (isPlanMode) {
+      // v1.10.3 (issue #31) — mode Rencana: topik = rute SEMUA rencana
+      // (planTopicsRef, diperbarui efek `plans`); TANPA gabungan topik
+      // mode lain. Store tetap dikosongkan (pola lama); kartu Rencana
+      // menampilkan status memuat ("—") sampai bus rencana tiba lagi
+      // lewat MQTT — bukan bus jauh dari store yang baru terisi sebagian.
+      storeRef.current.clear();
+      setRefTopics(planTopicsRef.current, "plan");
+      elog("mode rencana: topik rute semua rencana, store dikosongkan.");
     } else {
       storeRef.current.clear();
       void fetchDynamicTopics(refStopRef.current);
@@ -860,17 +879,23 @@ export function App() {
     setSelectedCorridorId(id);
   }, []);
 
-  // v1.10.2 — rencana berubah: perbarui topik rencana (gabungan
-  // rute SEMUA rencana tersimpan) lalu terapkan gabungan topik
-  // (mode aktif + rencana). TIDAK memuat detail rute di sini
-  // (kuota: detail rute hanya diambil di Detail Rencana, on-demand).
-  // Bila tidak ada rencana (plans kosong), topik rencana kosong.
-  // Store dikosongkan saat daftar rencana berubah (pola lama): bus
-  // rute rencana yang dihapus tidak tertinggal sebagai stale.
+  // v1.10.3 (issue #31) — rencana berubah: perbarui daftar topik
+  // rencana (rute SEMUA rencana tersimpan). TIDAK lagi diterapkan ke
+  // mode lain (tanpa gabungan/union): daftar ini hanya dipakai saat
+  // masuk mode Rencana (efek ganti kartu). Bila sedang di mode
+  // Rencana dan Detail tidak terbuka, segarkan topik ref ke daftar
+  // terbaru (Detail terbuka = efek Detail yang mengatur topiknya).
+  // TIDAK memuat detail rute di sini (kuota: detail rute hanya
+  // diambil di Detail Rencana, on-demand). Bila tidak ada rencana
+  // (plans kosong), topik rencana kosong. Store dikosongkan saat
+  // daftar rencana berubah (pola lama): bus rute rencana yang
+  // dihapus tidak tertinggal sebagai stale.
   useEffect(() => {
     storeRef.current.clear();
     planTopicsRef.current = buildRouteTopics(allPlanRouteCodes(plans));
-    applyCurrentTopics(topicsSourceRef.current);
+    if (cardIndexRef.current === 3 && detailPlanTopicsRef.current.length === 0) {
+      setRefTopics(planTopicsRef.current, "plan");
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [plans]);
 
@@ -1682,12 +1707,16 @@ export function App() {
         <p className="subtitle">Data live dari MQTT Transjakarta · Estimasi selalu berlabel sumber</p>
       </div>
       <main>
-        {/* v1.10.2 — Detail Rencana menggantikan tampilan utama:
-            panel pencarian + daftar bus disembunyikan saat Detail
-            terbuka (daftar bus Halte tidak tampil di sana); seksi
-            Rencana di bawah tetap terpasang, jadi state form
-            PlanSlide utuh saat pindah Detail <-> form. */}
-        {!detailPlanId && (
+        {/* v1.10.3 (issue #31) — Rencana KEMBALI jadi slide carousel
+            ke-4 (Halte/Rute/Koridor/Rencana); konten Rencana (daftar
+            kartu + form + Detail) adalah anak ke-4 carousel. Panel
+            TIDAK lagi disembunyikan saat Detail Rencana terbuka
+            (v1.10.2 menyembunyikannya, tapi PlanSlide kini di dalam
+            panel — menyembunyikan panel = menyembunyikan Detail);
+            sebagai gantinya carousel dimatikan saat Detail terbuka
+            (prop disabled) supaya pengguna tidak bisa geser keluar
+            dari Detail. Daftar bus tetap disembunyikan saat Detail
+            terbuka (di bawah). */}
         <section className="panel" aria-label="Pencarian">
           {/* v1.3.0 — carousel kartu pencarian (Halte <-> Rute, geser
               loop, keputusan Abdul 20:47 WIB). Kartu Halte = yang ada
@@ -1696,9 +1725,9 @@ export function App() {
               Rute = mode rute (daftar kosong sampai rute dipilih).
               v1.9.0 — kartu ketiga Koridor: pemilih koridor 1–13,
               di bawahnya peta live koridor yang dipilih (rute utama).
-              v1.10.2 — Rencana KELUAR dari carousel (seksi sendiri di
-              bawah panel ini); carousel kembali 3 kartu. */}
-          <SearchCarousel index={cardIndex} onChange={setCardIndex} labels={["Halte", "Rute", "Koridor"]}>
+              v1.10.3 — kartu keempat Rencana: daftar kartu rencana
+              + form + Detail Rencana (PlanSlide). */}
+          <SearchCarousel index={cardIndex} onChange={setCardIndex} labels={["Halte", "Rute", "Koridor", "Rencana"]} disabled={!!detailPlanId}>
             <RefSearch
               stopList={stopList}
               refStop={{ code: refStop.code, name: refStop.name, lat: refStop.lat, lon: refStop.lon, routes: refStop.routes, type: refStop.type }}
@@ -1710,6 +1739,27 @@ export function App() {
             />
             <RouteSearch routes={routeList} selected={selectedRoute} onSelect={selectRoute} routesSource={routeListSource} />
             <CorridorPicker selected={selectedCorridorId} onSelect={selectCorridor} />
+            <section id="rencana" aria-label="Rencana perjalanan">
+              <h2>Rencana</h2>
+              <PlanSlide
+                plans={plans}
+                detailPlanId={detailPlanId}
+                onOpenDetailPlan={setDetailPlanId}
+                onCloseDetailPlan={() => setDetailPlanId(null)}
+                onSavePlan={savePlan}
+                onDeletePlan={deletePlan}
+                stopList={stopList}
+                routeList={routeList}
+                routesSource={routeListSource}
+                routeDetailsById={routeDetailsById}
+                buses={planBuses}
+                onSelectBus={openDetail}
+                now={now}
+                onLookupCode={lookupCode}
+                onServerSearch={serverSearch}
+                serverSearching={serverSearching}
+              />
+            </section>
           </SearchCarousel>
           {/* v1.2.20 — tombol lipatan filter HANYA panah (revisi Abdul
               20:32 WIB): ▾ = filter tersembunyi, ketuk untuk tampil;
@@ -1717,7 +1767,11 @@ export function App() {
               v1.9.2 (M2) — tambah label teks "Filter" (disetujui lewat
               Q1 Gelombang 2): fungsi tombol kini terbaca tanpa
               mengetuk; menimpa keputusan v1.2.20 yang panah saja.
-              aria-label + aria-expanded dipertahankan. */}
+              aria-label + aria-expanded dipertahankan.
+              v1.10.3 — tombol Filter disembunyikan di slide Rencana
+              (Rencana tidak punya filter; panel filter pun disembunyikan
+              di bawah). */}
+          {!isPlanMode && (
           <div className="btn-row">
             <button
               type="button"
@@ -1729,7 +1783,8 @@ export function App() {
               Filter {filtersOpen ? "▴" : "▾"}
             </button>
           </div>
-          {filtersOpen && !isRouteMode && !isCorridorMode && (
+          )}
+          {filtersOpen && !isRouteMode && !isCorridorMode && !isPlanMode && (
             <>
           <div className="btn-row">
             <button type="button" className="btn" onClick={nearbyStops}>
@@ -1883,37 +1938,8 @@ export function App() {
             </div>
           )}
         </section>
-        )}
 
-        {/* v1.10.2 — seksi Rencana (issue #29): selalu tampil, tepat
-            di bawah panel carousel (sebelum daftar bus). Bukan lagi
-            slide carousel dan bukan lagi mode daftar — daftar bus di
-            bawah tetap daftar Halte/Rute/Koridor seperti biasa. Saat
-            Detail Rencana terbuka, seksi ini menampilkan page Detail
-            (panel + daftar bus di atas/bawah disembunyikan). */}
-        <section id="rencana" aria-label="Rencana perjalanan">
-          <h2>Rencana</h2>
-          <PlanSlide
-            plans={plans}
-            detailPlanId={detailPlanId}
-            onOpenDetailPlan={setDetailPlanId}
-            onCloseDetailPlan={() => setDetailPlanId(null)}
-            onSavePlan={savePlan}
-            onDeletePlan={deletePlan}
-            stopList={stopList}
-            routeList={routeList}
-            routesSource={routeListSource}
-            routeDetailsById={routeDetailsById}
-            buses={planBuses}
-            onSelectBus={openDetail}
-            now={now}
-            onLookupCode={lookupCode}
-            onServerSearch={serverSearch}
-            serverSearching={serverSearching}
-          />
-        </section>
-
-        {!detailPlanId && (
+        {!detailPlanId && !isPlanMode && (
         <section id="bus-table" aria-label={view === "list" ? "Daftar bus live" : "Tabel bus live"}>
           {/* v1.2.14 — judul daftar bus jadi nama patokan saja, atas
               perintah Abdul 20:09 WIB ("ininya 'Mampang Prapatan'

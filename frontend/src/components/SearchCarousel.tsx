@@ -27,9 +27,15 @@ export interface SearchCarouselProps {
   onChange: (index: number) => void;
   labels: string[];
   children: ReactNode;
+  // v1.10.3 (issue #31) — dimatikan saat Detail Rencana terbuka:
+  // pengguna tidak bisa geser/ketuk titik keluar dari slide Rencana
+  // selagi Detail terbuka (Detail ditutup lewat tombol "← Kembali"
+  // atau tombol back HP); tanpa ini, geser ke Halte selagi
+  // detailPlanId terpasang akan menyembunyikan Detail tanpa menutupnya.
+  disabled?: boolean;
 }
 
-export function SearchCarousel({ index, onChange, labels, children }: SearchCarouselProps) {
+export function SearchCarousel({ index, onChange, labels, children, disabled }: SearchCarouselProps) {
   const startX = useRef<number | null>(null);
   const slides = Children.toArray(children);
   const count = slides.length;
@@ -63,7 +69,7 @@ export function SearchCarousel({ index, onChange, labels, children }: SearchCaro
         startX.current = e.touches[0]?.clientX ?? null;
       }}
       onTouchEnd={(e) => {
-        if (startX.current === null) return;
+        if (disabled || startX.current === null) return;
         const endX = e.changedTouches[0]?.clientX ?? startX.current;
         onChange(swipeNextIndex(index, count, endX - startX.current));
         startX.current = null;
@@ -88,6 +94,7 @@ export function SearchCarousel({ index, onChange, labels, children }: SearchCaro
               type="button"
               className={"search-carousel-dot" + (i === index ? " search-carousel-dot-sel" : "")}
               aria-label={`Kartu ${label}`}
+              disabled={disabled}
               onClick={() => onChange(i)}
             >
               {i === index ? "●" : "○"}
