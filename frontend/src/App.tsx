@@ -60,6 +60,16 @@ import { corridorCenter, corridorLong, corridorRouteLines, corridorStops, halteM
 import { resolveInitialView } from "./lib/viewMode";
 import { detailStateOf, goBackEntries, pushHistoryState, replaceHistoryState } from "./lib/detailHistory";
 import { SearchCarousel } from "./components/SearchCarousel";
+import {
+  loadActivePlanId,
+  loadPlans,
+  planRouteCodes,
+  resolveActivePlan,
+  saveActivePlanId,
+  savePlans,
+  type TravelPlan,
+} from "./lib/plans";
+import { PlanSlide } from "./components/PlanSlide";
 
 
 function loadNum(key: string, fallback: number, min: number, max: number): number {
@@ -261,6 +271,15 @@ export function App() {
   // v1.9.2 (M8) — padanan routeDetailLoading untuk koridor.
   const [corridorDetailLoading, setCorridorDetailLoading] = useState(false);
   const isCorridorMode = cardIndex === 2;
+  // v1.10.0 — mode Rencana (issue #25): kartu pencarian keempat
+  // (3 = Rencana). Rencana tersimpan di localStorage (tjPlans +
+  // tjActivePlanId); rencana aktif menentukan topik MQTT (union rute
+  // semua leg) dan daftar leg di kartu. plans kosong = belum ada
+  // rencana sama sekali (pengguna menghapus semuanya).
+  const [plans, setPlans] = useState<TravelPlan[]>(() => loadPlans());
+  const [activePlanId, setActivePlanId] = useState<string | null>(() => loadActivePlanId());
+  const isPlanMode = cardIndex === 3;
+  const activePlan = plans.length > 0 ? resolveActivePlan(plans, activePlanId) : null;
   const selectedRoute: RouteSearchItem | null = selectedRouteCode
     ? routeList.find((r) => r.id === selectedRouteCode) || null
     : null;
@@ -730,6 +749,19 @@ export function App() {
       }
       setFilterDir("ALL");
       setFilterGeo("ALL");
+    } else if (isPlanMode) {
+      // v1.10.0 — kartu keempat Rencana: topik = union rute semua leg
+      // rencana aktif (bukan semua rute, bukan hardcode).
+      storeRef.current.clear();
+      if (activePlan) {
+        setRefTopics(buildRouteTopics(planRouteCodes(activePlan)), "plan");
+        elog(`mode rencana: topik rencana ${activePlan.name}, store dikosongkan.`);
+      } else {
+        setRefTopics([], "plan");
+        elog("mode rencana: belum ada rencana, daftar kosong.");
+      }
+      setFilterDir("ALL");
+      setFilterGeo("ALL");
     } else {
       storeRef.current.clear();
       void fetchDynamicTopics(refStopRef.current);
@@ -815,6 +847,77 @@ export function App() {
   const selectCorridor = useCallback((id: string) => {
     setSelectedCorridorId(id);
   }, []);
+
+  // v1.10.0 — rencana aktif berubah (di mode Rencana): ganti topik,
+  // kosongkan store, muat detail rute-rute rencana untuk klasifikasi
+  // arah + opsi arah di form, simpan pilihan. Pola yang sama dengan
+  // efek koridor di atas. Bila tidak ada rencana (plans kosong),
+  // topik dikosongkan.
+  useEffect(() => {
+    if (!isPlanMode) return;
+    storeRef.current.clear();
+    if (activePlan) {
+      setRefTopics(buildRouteTopics(planRouteCodes(activePlan)), "plan");
+      saveActivePlanId(activePlan.id);
+    } else {
+      setRefTopics([], "plan");
+    }
+    // Muat detail rute yang belum ada (fail-open bila fetch gagal:
+    // arah tidak difilter, Job 2 — bukan error).
+    let cancelled = false;
+    (async () => {
+      const codes = activePlan ? planRouteCodes(activePlan) : [];
+      const missing = codes.filter((c) => !routeDetailsById[c]);
+      if (missing.length === 0) return;
+      try {
+        const results = await Promise.all(
+          missing.map(async (c) => {
+            try {
+              return [c, parseRouteDetail(await api.route(c))] as const;
+            } catch {
+              return null;
+            }
+          }),
+        );
+        if (cancelled) return;
+        const next: Record<string, RouteDetail> = {};
+        for (const r of results) if (r && r[1]) next[r[0]] = r[1];
+        if (Object.keys(next).length > 0) {
+          setRouteDetailsById((prev) => ({ ...prev, ...next }));
+        }
+      } catch {
+        // Abaikan — arah tidak difilter (fail-open).
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activePlanId, plans, isPlanMode]);
+
+  // v1.10.0 — simpan rencana (baru atau hasil ubah): upsert by id,
+  // persist ke localStorage, jadikan aktif. Dipakai PlanSlide.
+  const savePlan = (plan: TravelPlan) => {
+    const exists = plans.some((p) => p.id === plan.id);
+    const next = exists ? plans.map((p) => (p.id === plan.id ? plan : p)) : [...plans, plan];
+    setPlans(next);
+    savePlans(next);
+    setActivePlanId(plan.id);
+    saveActivePlanId(plan.id);
+  };
+
+  // v1.10.0 — hapus rencana: bila yang dihapus adalah rencana aktif,
+  // aktifkan rencana pertama yang tersisa (atau null bila habis).
+  const deletePlan = (id: string) => {
+    const next = plans.filter((p) => p.id !== id);
+    setPlans(next);
+    savePlans(next);
+    if (activePlanId === id) {
+      const nextActive = next.length > 0 ? next[0].id : null;
+      setActivePlanId(nextActive);
+      saveActivePlanId(nextActive);
+    }
+  };
 
   // Halte koridor (dari detail rute) + patokan semu peta koridor.
   // routes halte diperkaya dari seed 403 (lebih lengkap dari [id]).
@@ -1086,6 +1189,10 @@ export function App() {
   }, [filterRoute, patokanRoutesInfo]);
 
   const now = Date.now();
+  // v1.10.0 — bus live untuk slide Rencana (semua rute, tanpa filter
+  // patokan; tiap leg menyaring sendiri di PlanSlide/nextBusesForLeg).
+  // Memo mengikuti tick supaya ETA live ter-update tiap 3 detik.
+  const planBuses = useMemo(() => [...storeRef.current.buses.values()], [tick]);
   void tick;
   // Filter arah dengan detail rute: store.visible dipanggil dengan
   // filterDir="ALL" supaya bus yang arahnya hanya terbukti dari urutan
@@ -1539,8 +1646,10 @@ export function App() {
               Mode daftar mengikuti kartu aktif: Halte = mode halte,
               Rute = mode rute (daftar kosong sampai rute dipilih).
               v1.9.0 — kartu ketiga Koridor: pemilih koridor 1–13,
-              di bawahnya peta live koridor yang dipilih (rute utama). */}
-          <SearchCarousel index={cardIndex} onChange={setCardIndex} labels={["Halte", "Rute", "Koridor"]}>
+              di bawahnya peta live koridor yang dipilih (rute utama).
+              v1.10.0 — kartu keempat Rencana: rencana perjalanan
+              dinamis (daftar leg + 2 bus berikutnya + ETA per leg). */}
+          <SearchCarousel index={cardIndex} onChange={setCardIndex} labels={["Halte", "Rute", "Koridor", "Rencana"]}>
             <RefSearch
               stopList={stopList}
               refStop={{ code: refStop.code, name: refStop.name, lat: refStop.lat, lon: refStop.lon, routes: refStop.routes, type: refStop.type }}
@@ -1552,6 +1661,22 @@ export function App() {
             />
             <RouteSearch routes={routeList} selected={selectedRoute} onSelect={selectRoute} routesSource={routeListSource} />
             <CorridorPicker selected={selectedCorridorId} onSelect={selectCorridor} />
+            <PlanSlide
+              plans={plans}
+              activePlanId={activePlanId}
+              onSelectPlan={setActivePlanId}
+              onSavePlan={savePlan}
+              onDeletePlan={deletePlan}
+              stopList={stopList}
+              routeList={routeList}
+              routesSource={routeListSource}
+              routeDetailsById={routeDetailsById}
+              buses={planBuses}
+              now={now}
+              onLookupCode={lookupCode}
+              onServerSearch={serverSearch}
+              serverSearching={serverSearching}
+            />
           </SearchCarousel>
           {/* v1.2.20 — tombol lipatan filter HANYA panah (revisi Abdul
               20:32 WIB): ▾ = filter tersembunyi, ketuk untuk tampil;
@@ -1741,7 +1866,7 @@ export function App() {
               kontainer info koneksi di bawah judul (default
               tersembunyi). Judul sendiri tidak berubah. */}
           <div className="bus-heading-row">
-            <h2>{isRouteMode ? (selectedRoute ? routeDisplay(selectedRoute) : "Rute") : isCorridorMode ? (selectedCorridorId ? `Koridor ${selectedCorridorId} — ${corridorLong(selectedCorridorId)}` : "Koridor") : refStop.name}</h2>
+            <h2>{isRouteMode ? (selectedRoute ? routeDisplay(selectedRoute) : "Rute") : isCorridorMode ? (selectedCorridorId ? `Koridor ${selectedCorridorId} — ${corridorLong(selectedCorridorId)}` : "Koridor") : isPlanMode ? "Rencana" : refStop.name}</h2>
             <button
               type="button"
               className="conn-dot"
@@ -1775,11 +1900,13 @@ export function App() {
                     ? "fallback topik rute (POST gagal/kosong)"
                     : topicsInfo.source === "corridor"
                       ? "topik koridor"
-                      : topicsInfo.source === "route"
-                        ? "topik rute"
-                        : topicsInfo.source === "map"
-                          ? "peta + patokan (topik viewport)"
-                          : "hardcode"}
+                      : topicsInfo.source === "plan"
+                        ? "topik rencana"
+                        : topicsInfo.source === "route"
+                          ? "topik rute"
+                          : topicsInfo.source === "map"
+                            ? "peta + patokan (topik viewport)"
+                            : "hardcode"}
                 )
               </div>
             </div>
@@ -1830,6 +1957,16 @@ export function App() {
             selectedCorridorId && !selectedCorridorDetail && corridorDetailLoading ? (
               <p className="small">Memuat peta rute…</p>
             ) : null
+          ) : isPlanMode ? (
+            /* v1.10.0 — mode Rencana: isi rencana (leg + ETA live) ada
+                di kartu Rencana di atas; daftar di bawah tidak berlaku
+                (bukan patokan, bukan rute/koridor). Cabang ini
+                mendahului view "map" seperti cabang Koridor, supaya
+                peta dev tidak menelan slide. */
+            <p className="small">
+              Rencana aktif tampil di kartu Rencana di atas — tiap leg menampilkan 2 bus
+              berikutnya + ETA live. Ganti rencana dari dropdown di kartu tersebut.
+            </p>
           ) : view === "map" ? (
             <LiveMap
               buses={mapBuses.shown}
@@ -1948,9 +2085,11 @@ export function App() {
                   ? "fallback topik rute (POST gagal/kosong)"
                   : topicsInfo.source === "corridor"
                     ? "topik koridor"
-                    : topicsInfo.source === "map"
-                      ? "peta + patokan (topik viewport)"
-                      : "hardcode"}
+                    : topicsInfo.source === "plan"
+                      ? "topik rencana"
+                      : topicsInfo.source === "map"
+                        ? "peta + patokan (topik viewport)"
+                        : "hardcode"}
               ) · Layar: {breakpoint}
             </p>
             {/* v1.2.17 — pindahan dari atas daftar bus (perintah

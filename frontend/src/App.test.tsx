@@ -243,6 +243,112 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     unmount();
   });
 
+  it("v1.10.0 — kartu Rencana: kartu ke-4, rencana default tampil, topik = union rute leg", async () => {
+    const { unmount } = render(<App />);
+    expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
+    const connectMock = (mqtt as any).connect;
+    await vi.waitFor(() => expect(connectMock).toHaveBeenCalled());
+    const client = connectMock.mock.results[0].value;
+    // Mock klien tidak pernah menandai connected sendiri — setel manual
+    // supaya applyTopics benar-benar memanggil subscribe.
+    client.connected = true;
+    onHandler(client, "connect")();
+    fireEvent.click(screen.getByRole("button", { name: "Kartu Rencana" }));
+    expect(screen.getByText("Leg 1 — Naik di Mampang Prapatan (H00123P)")).toBeInTheDocument();
+    expect(screen.getByText("Leg 2 — Naik di Kuningan (H00043P)")).toBeInTheDocument();
+    expect(screen.getByText("Turun di Mega Kuningan (B02396P)")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Rencana" })).toBeInTheDocument();
+    // Topik subscribe = gabungan rute leg rencana aktif (6/6A/6H/6K).
+    await vi.waitFor(() => {
+      const calls = (client.subscribe as any).mock.calls as unknown[][];
+      const planCall = calls.find((c) =>
+        ["/mobile_armada/+/6/#", "/mobile_armada/+/6A/#", "/mobile_armada/+/6H/#", "/mobile_armada/+/6K/#"].every(
+          (t) => (c[0] as string[]).includes(t),
+        ),
+      );
+      expect(planCall).toBeTruthy();
+    });
+    // Ubah nama lewat form -> tersimpan ke localStorage (savePlan App).
+    fireEvent.click(screen.getByRole("button", { name: "Ubah" }));
+    const nameInput = screen.getByLabelText("Nama rencana:") as HTMLInputElement;
+    fireEvent.change(nameInput, { target: { value: "Kerja pagi" } });
+    fireEvent.click(screen.getByRole("button", { name: "Simpan rencana" }));
+    const saved = JSON.parse(localStorage.getItem("tjPlans") || "[]");
+    expect(saved).toHaveLength(1);
+    expect(saved[0].name).toBe("Kerja pagi");
+    expect(localStorage.getItem("tjActivePlanId")).toBe(saved[0].id);
+    unmount();
+  });
+
+  it("v1.10.0 — pesan live di kartu Rencana: tiap leg 2 bus teratas + ETA (bus ke-3 tidak tampil)", async () => {
+    const { unmount } = render(<App />);
+    expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
+    const connectMock = (mqtt as any).connect;
+    await vi.waitFor(() => expect(connectMock).toHaveBeenCalled());
+    const client = connectMock.mock.results[0].value;
+    client.connected = true;
+    onHandler(client, "connect")();
+    fireEvent.click(screen.getByRole("button", { name: "Kartu Rencana" }));
+    const send = (bodyNo: string, route: string, etaByParent: Record<string, number>, nextStops: string) => {
+      onHandler(client, "message")(
+        `/mobile_armada/0021-0020/${bodyNo}`,
+        Buffer.from(
+          JSON.stringify({
+            bus_body_no: bodyNo,
+            route_code: route,
+            snap_latitude: -6.24,
+            snap_longitude: 106.82,
+            next_stops: nextStops,
+            eta_by_parent_stop_id: etaByParent,
+            stops: [{ a: 1 }],
+            timestamp: Math.floor(Date.now() / 1000),
+          }),
+        ),
+      );
+    };
+    send("BMP-61", "6", { H00123P: 9 }, "H00123P-Mampang Prapatan");
+    send("BMP-62", "6", { H00123P: 2 }, "H00123P-Mampang Prapatan");
+    send("BMP-63", "6", { H00123P: 5 }, "H00123P-Mampang Prapatan");
+    send("BMP-6K1", "6K", { H00043P: 7 }, "H00043P-Kuningan");
+    // Render throttle 3 detik: ETA leg tampil paling lambat ~3 detik.
+    expect(await screen.findByText("2 min", {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.getByText("5 min")).toBeInTheDocument();
+    expect(screen.getByText("7 min")).toBeInTheDocument();
+    expect(screen.getByText("BMP-62")).toBeInTheDocument();
+    expect(screen.getByText("BMP-63")).toBeInTheDocument();
+    expect(screen.queryByText("BMP-61")).toBeNull();
+    expect(screen.getByText("BMP-6K1")).toBeInTheDocument();
+    unmount();
+  });
+
+  it("v1.10.0 — rencana tersimpan (tjPlans/tjActivePlanId) pulih setelah render ulang", async () => {
+    const custom = [
+      {
+        id: "plan-pulang",
+        name: "Pulang",
+        legs: [
+          {
+            id: "leg-p1",
+            stopCode: "B02396P",
+            stopName: "Mega Kuningan",
+            routes: [{ code: "6K" }],
+          },
+        ],
+        destination: { stopCode: "H00123P", stopName: "Mampang Prapatan" },
+      },
+    ];
+    localStorage.setItem("tjPlans", JSON.stringify(custom));
+    localStorage.setItem("tjActivePlanId", "plan-pulang");
+    const { unmount } = render(<App />);
+    expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Kartu Rencana" }));
+    expect(screen.getByText("Leg 1 — Naik di Mega Kuningan (B02396P)")).toBeInTheDocument();
+    expect(screen.getByText("Turun di Mampang Prapatan (H00123P)")).toBeInTheDocument();
+    const select = screen.getByLabelText("Rencana aktif") as HTMLSelectElement;
+    expect(select.value).toBe("plan-pulang");
+    unmount();
+  });
+
   it("v1.9.2 (M15, #13) — Detail Bus punya footer: toggle tema dari detail, tetap terang setelah kembali; Mode developer kembali ke daftar dengan panel terbuka", async () => {
     const { unmount } = render(<App />);
     const connectMock = (mqtt as any).connect;
