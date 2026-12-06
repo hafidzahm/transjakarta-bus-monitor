@@ -249,6 +249,21 @@ describe("PlanSlide — mode ubah (form)", () => {
     ).toBe(true);
   });
 
+  it("v1.10.2 (Bug A) — input form menampilkan stop lengkap TANPA '(tanpa koordinat)' yang salah", () => {
+    setup();
+    fireEvent.click(screen.getByRole("button", { name: "Ubah" }));
+    // Dulu: refStop diteruskan hanya {code, name} (tanpa lat) sehingga
+    // refDisplay menambahkan "(tanpa koordinat)" padahal seed punya koordinat.
+    // Tiga RefSearch di form semuanya berlabel "Halte" — pakai id.
+    expect((document.querySelector("#plan-dest") as HTMLInputElement).value).toBe(
+      "B02396P — Mega Kuningan",
+    );
+    const leg0 = document.querySelector("#plan-leg-0-stop") as HTMLInputElement;
+    const leg1 = document.querySelector("#plan-leg-1-stop") as HTMLInputElement;
+    expect(leg0.value).toBe("H00123P — Mampang Prapatan");
+    expect(leg1.value).toBe("H00043P — Kuningan");
+  });
+
   it("id field form unik (idPrefix): tidak ada id 'refSearch'/'routeSearch' ganda", () => {
     const { container } = setup();
     fireEvent.click(screen.getByRole("button", { name: "Ubah" }));
