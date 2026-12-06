@@ -32,6 +32,7 @@ export interface PlanSlideProps {
   routesSource: "api" | "seed" | "loading";
   routeDetailsById: Record<string, RouteDetail>;
   buses: BusRecord[];
+  onSelectBus: (b: BusRecord) => void;
   now: number;
   onLookupCode: (code: string) => Promise<SeedStop | null>;
   onServerSearch: (query: string) => Promise<SeedStop[]>;
@@ -98,6 +99,7 @@ export function PlanSlide({
   routesSource,
   routeDetailsById,
   buses,
+  onSelectBus,
   now,
   onLookupCode,
   onServerSearch,
@@ -384,7 +386,19 @@ export function PlanSlide({
               </p>
             ) : (
               next.map(({ bus, etaMin }) => (
-                <div className="plan-bus" key={bus.id}>
+                <div
+                  className="plan-bus bus-row-clickable"
+                  key={bus.id}
+                  onClick={() => onSelectBus(bus)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e: React.KeyboardEvent) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onSelectBus(bus);
+                    }
+                  }}
+                >
                   {routeBadge(bus.route)}
                   <span>{bus.bodyNo || "-"}</span>
                   {etaNode(etaMin, bus, now)}
