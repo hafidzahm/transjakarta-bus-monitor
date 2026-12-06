@@ -99,6 +99,42 @@ describe("PlanSlide — kartu ringkas (Home Rencana, v1.10.2)", () => {
     expect(screen.queryByText("BMP-4")).toBeNull();
   });
 
+  it("v1.10.3 — kartu ringkas hanya 1 pill per leg (rute bus tercepat); pill berganti bila bus tercepat berganti rute", () => {
+    const buses = [
+      bus({ id: "a", bodyNo: "BMP-1", route: "6", etaByParent: { H00123P: 5 } }),
+      bus({ id: "b", bodyNo: "BMP-2", route: "6A", etaByParent: { H00123P: 2 } }),
+      bus({ id: "c", bodyNo: "BMP-3", route: "6H", etaByParent: { H00123P: 9 } }),
+      bus({ id: "d", bodyNo: "BMP-4", route: "6K", etaByParent: { H00043P: 7, B02396P: 11 } }),
+    ];
+    const { rerender, props } = setup({ buses });
+    const journey = () =>
+      screen.getByRole("button", { name: "Detail rencana Kerja — Mampang → Mega Kuningan" });
+    const pillTexts = () =>
+      [...journey().querySelectorAll(".route-badge")].map((b) => b.textContent);
+    // Leg 1 (6/6A/6H): hanya pill 6A (bus tercepat, 2 min); leg 2: 6K.
+    expect(pillTexts()).toEqual(["6A", "6K"]);
+    expect(screen.getByText("2 min")).toBeTruthy();
+    // Bus tercepat berganti rute (6H kini 1 min) -> pill ikut berganti ke 6H + ETA 1 min.
+    const buses2 = [
+      bus({ id: "a", bodyNo: "BMP-1", route: "6", etaByParent: { H00123P: 5 } }),
+      bus({ id: "b", bodyNo: "BMP-2", route: "6A", etaByParent: { H00123P: 2 } }),
+      bus({ id: "c", bodyNo: "BMP-3", route: "6H", etaByParent: { H00123P: 1 } }),
+      bus({ id: "d", bodyNo: "BMP-4", route: "6K", etaByParent: { H00043P: 7, B02396P: 11 } }),
+    ];
+    rerender(<PlanSlide {...props} buses={buses2} />);
+    expect(pillTexts()).toEqual(["6H", "6K"]);
+    expect(screen.getByText("1 min")).toBeTruthy();
+  });
+
+  it("v1.10.3 — belum ada bus: semua pill rute leg tampil + '—' (fallback)", () => {
+    setup({ buses: [] });
+    const journey = screen.getByRole("button", { name: "Detail rencana Kerja — Mampang → Mega Kuningan" });
+    const pillTexts = [...journey.querySelectorAll(".route-badge")].map((b) => b.textContent);
+    // Leg 1: 6/6A/6H semua tampil; leg 2: 6K.
+    expect(pillTexts).toEqual(["6", "6A", "6H", "6K"]);
+    expect(screen.getAllByText("est. ke —")).toHaveLength(2);
+  });
+
   it("est. ke memakai fallback ETA halte naik bila bus tanpa ETA ke tujuan", () => {
     const buses = [bus({ id: "b", bodyNo: "BMP-2", etaByParent: { H00123P: 2 } })];
     setup({ buses });

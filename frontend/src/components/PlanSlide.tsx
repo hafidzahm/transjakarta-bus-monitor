@@ -396,8 +396,10 @@ export function PlanSlide({
         </div>
 
         {detailPlan.legs.map((leg, li) => {
-          const next = nextBusesForLeg(buses, leg, routeDetailsById);
           const destCode = legDestinationCode(detailPlan, li);
+          // v1.10.3 — teruskan destCode: bus penurunan saja dikecualikan
+          // (juga di Detail, bukan hanya kartu ringkas).
+          const next = nextBusesForLeg(buses, leg, routeDetailsById, destCode);
           return (
             <div className="plan-leg" key={leg.id}>
               <div className="plan-leg-head">
@@ -514,9 +516,11 @@ export function PlanSlide({
               }}
             >
               {plan.legs.map((leg, li) => {
-                const next = nextBusesForLeg(buses, leg, routeDetailsById);
-                const first = next[0];
                 const destCode = legDestinationCode(plan, li);
+                // v1.10.3 — teruskan destCode: bus penurunan saja
+                // dikecualikan; firstBus adalah bus valid tercepat.
+                const next = nextBusesForLeg(buses, leg, routeDetailsById, destCode);
+                const first = next[0];
                 const destEta = first ? destEtaOfBus(first.bus, destCode) : null;
                 const estText =
                   destEta !== null
@@ -536,11 +540,24 @@ export function PlanSlide({
                           {leg.icon}
                         </span>
                       ) : null}
-                      {leg.routes.map((r) => (
-                        <span key={r.code} className="plan-leg-route">
-                          {routeBadge(r.code)}
+                      {/* v1.10.3 (issue #31) — 1 pill rute saja: rute
+                          dari bus pertama (tercepat) leg itu. Pill
+                          DINAMIS: dihitung ulang dari firstBus.route di
+                          setiap render/tick; bila bus tercepat berganti
+                          rute, pill + ETA + "est. ke" ikut berubah.
+                          Fallback bila belum ada bus: semua pill rute
+                          leg (seperti semula) + "—". */}
+                      {first ? (
+                        <span key={first.bus.route} className="plan-leg-route">
+                          {routeBadge(first.bus.route)}
                         </span>
-                      ))}
+                      ) : (
+                        leg.routes.map((r) => (
+                          <span key={r.code} className="plan-leg-route">
+                            {routeBadge(r.code)}
+                          </span>
+                        ))
+                      )}
                       <span
                         className={
                           firstEta?.colorCls ? `plan-first-eta eta-${firstEta.colorCls}` : "plan-first-eta"
