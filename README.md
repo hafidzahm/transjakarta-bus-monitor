@@ -1,8 +1,35 @@
-# Monitor Bus TJ — React (FE) + NestJS (BE) — v1.9.6
+# Monitor Bus TJ — React (FE) + NestJS (BE) — v1.10.0
 
 Port halaman tunggal `mqtt-live-7b-browser.html` (v13.26) menjadi aplikasi
 terpisah: frontend React + Vite + TypeScript, backend NestJS + TypeScript.
 **File HTML lama tidak diubah** — proyek ini hidup berdampingan dengannya.
+
+## v1.10.0 — slide ke-4 "Rencana": rencana perjalanan dinamis (6 Des 2026)
+
+- Kartu keempat di carousel pencarian ("Rencana", issue #25): rencana
+  perjalanan tersimpan, tiap rencana = beberapa leg (halte naik + rute
+  + arah per rute). Tiap leg menampilkan 2 bus berikutnya + ETA live
+  (menit) di halte naiknya; langkah terakhir "Turun di …" tanpa ETA.
+- Dinamis, bukan hardcode: tambah/ubah/hapus rencana + leg lewat form
+  di slide, tersimpan di localStorage (`tjPlans` + `tjActivePlanId`).
+  Boleh simpan banyak rencana; satu aktif dipilih dari dropdown.
+- Rencana default (sudah terisi): Leg 1 Mampang Prapatan (H00123P)
+  rute 6/6A/6H arah Kuningan (6 "Galunggung", 6A "Balai Kota via
+  Kuningan", 6H "Senen" — arah terverifikasi dari data rute); Leg 2
+  Kuningan (H00043P) rute 6K; turun di Mega Kuningan (B02396P).
+- Topik MQTT di mode Rencana = union rute semua leg rencana aktif
+  (bukan semua rute); arah difilter via `classifyBusDirection` bila
+  detail rute tersedia, fail-open bila tidak ada. ETA memakai
+  `serverEtaForRef` + format `etaCellForMinutes` yang sudah ada
+  (floor menit, 0 → "Sekarang", ≥30 mnt hanya jam kedatangan).
+- v1 ini ETA per leg saja — saran transfer pintar DITUNDA, tanpa
+  filter hari, tanpa peta di slide Rencana.
+- Verifikasi: Vitest 283/283, tsc bersih; Playwright rencana 37/37,
+  koridor 22/22, fallback peta 13/13, halte-rute 27/27, keyboard
+  33/33, filter garis rute 11/11, skenario back Detail 18/18.
+  (Angka Vitest/keyboard v1.9.6 di README lama — 243/243 dan 34/34 —
+  adalah klaim yang tidak cocok dengan hasil ukur ulang di main
+  v1.9.6: 241/241 dan 33/33; angka di atas adalah hasil ukur.)
 
 ## v1.9.6 — perapihan: hapus teks & tombol yang dicoret (5 Des 2026)
 
