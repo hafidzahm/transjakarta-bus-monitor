@@ -58,7 +58,7 @@ import { RouteSearch } from "./components/RouteSearch";
 import { CorridorPicker } from "./components/CorridorPicker";
 import { corridorCenter, corridorLong, corridorRouteLines, corridorStops, halteMapLines, halteMapStops } from "./lib/corridors";
 import { resolveInitialView } from "./lib/viewMode";
-import { detailStateOf, goBackEntries, pushHistoryState, replaceHistoryState } from "./lib/detailHistory";
+import { detailStateOf, goBackEntries, planStateOf, pushHistoryState, pushPlanHistoryState, replaceHistoryState, replacePlanHistoryState } from "./lib/detailHistory";
 import { SearchCarousel } from "./components/SearchCarousel";
 import {
   allPlanRouteCodes,
@@ -1539,6 +1539,52 @@ export function App() {
   const onDetailStopCardHistoryChange = useCallback((hasEntry: boolean) => {
     detailStopCardEntryRef.current = hasEntry;
   }, []);
+  // v1.10.3 (issue #31) — entri history untuk Detail Rencana (tombol
+  // back HP), pola yang sama seperti Detail Bus (v1.9.5): buka Detail
+  // -> pushState { tjPlan }; popstate -> tutup Detail. Ref (bukan
+  // state) supaya handler popstate tidak stale dan jalur tutup tahu
+  // ada berapa entri yang harus di-pop. Cermin detailPlanId (pola
+  // cardIndexRef/refStopRef) supaya handler selalu membaca nilai kini.
+  const planDetailHistoryRef = useRef(false); // entry Detail Rencana ada di stack?
+  const detailPlanIdRef = useRef<string | null>(null);
+  detailPlanIdRef.current = detailPlanId;
+  const openPlanDetail = useCallback((id: string) => {
+    detailPlanIdRef.current = id;
+    setDetailPlanId(id);
+    // Satu entry history per Detail (replace bila sudah ada, jangan push kedua).
+    if (planDetailHistoryRef.current) replacePlanHistoryState({ tjPlan: id });
+    else planDetailHistoryRef.current = pushPlanHistoryState({ tjPlan: id });
+  }, []);
+  const closePlanDetail = useCallback(() => {
+    // Mekanisme B (seperti closeDetail): state dibersihkan langsung,
+    // lalu pop entri history supaya tidak basi (1 entri). Bila
+    // pushState dulu gagal (entry tidak ada), jangan panggil
+    // history.back() — dari daftar Rencana, back harus keluar
+    // aplikasi, bukan mundur melewati entry awal. popstate yang
+    // menyusul jadi no-op (Detail sudah tertutup).
+    const hadEntry = planDetailHistoryRef.current;
+    planDetailHistoryRef.current = false;
+    detailPlanIdRef.current = null;
+    setDetailPlanId(null);
+    if (hadEntry) goBackEntries(1);
+  }, []);
+  // v1.10.3 — tombol back HP/browser di Detail Rencana: popstate
+  // menutup Detail (tanpa history.back() — kita sudah sedang kembali).
+  // Bila state baru masih entry Detail rencana ini (mis. entry Edit
+  // di atasnya yang di-pop), Detail tetap terbuka.
+  useEffect(() => {
+    const h = (e: PopStateEvent) => {
+      const id = detailPlanIdRef.current;
+      if (!id) return;
+      const st = planStateOf(e.state);
+      if (st && st.tjPlan === id) return;
+      planDetailHistoryRef.current = false;
+      detailPlanIdRef.current = null;
+      setDetailPlanId(null);
+    };
+    window.addEventListener("popstate", h);
+    return () => window.removeEventListener("popstate", h);
+  }, []);
   // Kamus kode -> nama untuk daftar kedatangan detail: daftar halte
   // yang sama yang sudah dipakai aplikasi (seed + tambahan dari API).
   const stopNameOf = useCallback((code: string) => {
@@ -1744,8 +1790,8 @@ export function App() {
               <PlanSlide
                 plans={plans}
                 detailPlanId={detailPlanId}
-                onOpenDetailPlan={setDetailPlanId}
-                onCloseDetailPlan={() => setDetailPlanId(null)}
+                onOpenDetailPlan={openPlanDetail}
+                onCloseDetailPlan={closePlanDetail}
                 onSavePlan={savePlan}
                 onDeletePlan={deletePlan}
                 stopList={stopList}
