@@ -1672,6 +1672,7 @@ export function App() {
               routesSource={routeListSource}
               routeDetailsById={routeDetailsById}
               buses={planBuses}
+              onSelectBus={openDetail}
               now={now}
               onLookupCode={lookupCode}
               onServerSearch={serverSearch}

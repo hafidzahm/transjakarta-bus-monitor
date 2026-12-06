@@ -47,6 +47,7 @@ function setup(over: Partial<PlanSlideProps> = {}) {
     routesSource: "seed",
     routeDetailsById: {},
     buses: [],
+    onSelectBus: vi.fn(),
     now: NOW,
     onLookupCode: vi.fn().mockResolvedValue(null),
     onServerSearch: vi.fn().mockResolvedValue([]),
@@ -88,6 +89,26 @@ describe("PlanSlide — mode lihat", () => {
     expect(screen.getByText("BMP-3")).toBeTruthy();
     expect(screen.getByText("BMP-4")).toBeTruthy();
     expect(screen.queryByText("BMP-5")).toBeNull();
+  });
+
+  it("klik baris bus (mouse + Enter/Space) membuka Detail Bus yang benar", () => {
+    const { props } = setup({
+      buses: [
+        bus({ id: "a", bodyNo: "BMP-1", etaByParent: { H00123P: 9 } }),
+        bus({ id: "b", bodyNo: "BMP-2", etaByParent: { H00123P: 2 } }),
+      ],
+    });
+    const row = screen.getByRole("button", { name: /BMP-2/ });
+    const calls = (props.onSelectBus as unknown as { mock: { calls: BusRecord[][] } }).mock
+      .calls;
+    fireEvent.click(row);
+    expect(calls).toHaveLength(1);
+    expect(calls[0][0].bodyNo).toBe("BMP-2");
+    fireEvent.keyDown(row, { key: "Enter" });
+    expect(calls).toHaveLength(2);
+    fireEvent.keyDown(row, { key: " " });
+    expect(calls).toHaveLength(3);
+    expect(calls[2][0].bodyNo).toBe("BMP-2");
   });
 
   it("leg tanpa bus live menampilkan pesan jujur (bukan ETA karangan)", () => {
