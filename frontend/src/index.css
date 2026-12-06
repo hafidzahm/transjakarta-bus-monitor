@@ -530,3 +530,14 @@ body {
 .eta-stale { color: var(--color-stale); }
 .eta-more30 { color: var(--color-more30); }
 .eta-plain { color: var(--color-neutral-700); }
+
+/* Slide Rencana (v1.10.0, issue #25) */
+.plan-leg { border: 1px solid var(--color-neutral-200); border-radius: 8px; padding: 10px 12px; margin-top: 10px; }
+.plan-leg-head { font-weight: 600; }
+.plan-leg-routes { display: flex; flex-wrap: wrap; gap: var(--space-xs); margin: 6px 0; align-items: center; }
+.plan-leg-route { display: inline-flex; gap: 6px; align-items: center; }
+.plan-bus { display: flex; gap: 8px; align-items: baseline; padding: 2px 0; }
+.plan-dest { margin-top: 10px; font-weight: 600; }
+.plan-form-dest { margin-top: 10px; }
+.plan-form-leg { border: 1px dashed var(--color-neutral-200); border-radius: 8px; padding: 10px 12px; margin-top: 10px; }
+.plan-form-leg .ref-combo { margin-top: 8px; }

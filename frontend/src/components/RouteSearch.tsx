@@ -13,9 +13,13 @@ export interface RouteSearchProps {
   selected: RouteSearchItem | null;
   onSelect: (route: RouteSearchItem) => void;
   routesSource: "api" | "seed" | "loading";
+  // v1.10.0 — prefix id input/listbox/opsi (default "routeSearch").
+  // Wajib diisi bila beberapa RouteSearch tampil di satu halaman (form
+  // Rencana punya satu per leg), supaya id unik.
+  idPrefix?: string;
 }
 
-export function RouteSearch({ routes, selected, onSelect, routesSource }: RouteSearchProps) {
+export function RouteSearch({ routes, selected, onSelect, routesSource, idPrefix = "routeSearch" }: RouteSearchProps) {
   const [input, setInput] = useState(selected ? routeDisplay(selected) : "");
   const [open, setOpen] = useState(false);
   const [results, setResults] = useState<RouteSearchItem[]>([]);
@@ -42,7 +46,7 @@ export function RouteSearch({ routes, selected, onSelect, routesSource }: RouteS
   }, [open ]);
   useEffect(() => {
     if (active < 0) return;
-    document.getElementById(`routeSearch-option-${active}`)?.scrollIntoView?.({ block: "nearest" });
+    document.getElementById(`${idPrefix}-option-${active}`)?.scrollIntoView?.({ block: "nearest" });
   }, [active]);
 
   useEffect(() => {
@@ -111,10 +115,10 @@ export function RouteSearch({ routes, selected, onSelect, routesSource }: RouteS
 
   return (
     <div className="ref-combo">
-      <label htmlFor="routeSearch">Rute</label>
+      <label htmlFor={idPrefix}>Rute</label>
       <div className="ref-row">
         <input
-          id="routeSearch"
+          id={idPrefix}
           ref={inputRef}
           type="text"
           value={input}
@@ -122,8 +126,8 @@ export function RouteSearch({ routes, selected, onSelect, routesSource }: RouteS
           placeholder="Ketik kode atau nama rute, mis. 7B"
           role="combobox"
           aria-expanded={open}
-          aria-controls="routeSearch-listbox"
-          aria-activedescendant={open && active >= 0 ? `routeSearch-option-${active}` : undefined}
+          aria-controls={`${idPrefix}-listbox`}
+          aria-activedescendant={open && active >= 0 ? `${idPrefix}-option-${active}` : undefined}
           aria-autocomplete="list"
           onChange={(e) => handleChange(e.target.value)}
           onKeyDown={(e) => {
@@ -180,7 +184,7 @@ export function RouteSearch({ routes, selected, onSelect, routesSource }: RouteS
       {routesSource === "loading" && <div className="ref-note">Memuat daftar rute…</div>}
       {note && <div className="ref-note">{note}</div>}
       {open && (
-        <div className="ref-list" id="routeSearch-listbox" role="listbox">
+        <div className="ref-list" id={`${idPrefix}-listbox`} role="listbox">
           {filtering ? (
             <div className="ref-item ref-item-empty">Memfilter…</div>
           ) : (
@@ -189,7 +193,7 @@ export function RouteSearch({ routes, selected, onSelect, routesSource }: RouteS
               {results.map((r, i) => (
                 <button
                   key={r.id}
-                  id={`routeSearch-option-${i}`}
+                  id={`${idPrefix}-option-${i}`}
                   type="button"
                   role="option"
                   aria-selected={i === active}
