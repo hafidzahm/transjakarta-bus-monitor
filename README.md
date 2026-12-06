@@ -1,8 +1,27 @@
-# Monitor Bus TJ — React (FE) + NestJS (BE) — v1.10.0
+# Monitor Bus TJ — React (FE) + NestJS (BE) — v1.10.1
 
 Port halaman tunggal `mqtt-live-7b-browser.html` (v13.26) menjadi aplikasi
 terpisah: frontend React + Vite + TypeScript, backend NestJS + TypeScript.
 **File HTML lama tidak diubah** — proyek ini hidup berdampingan dengannya.
+
+## v1.10.1 — Rencana: judul leg baru, 3 bus per leg, bus bisa diklik (6 Des 2026)
+
+- Judul leg di slide "Rencana" (issue #27, follow-up v1.10.0): leg 1
+  "Mulai di Halte …", leg 2+ "di Halte … transfer ke rute …" (jawaban
+  Q1: pakai kata "rute"); label "Leg n —" dan kode halte dihapus dari
+  judul leg DAN dari baris tujuan "Turun di …" (jawaban Q2).
+- Tiap leg menampilkan 3 bus berikutnya (sebelumnya 2) — `planEta.ts`
+  `slice(0, 3)`; urutan ETA menaik tetap.
+- Baris bus di Rencana bisa diklik (mouse + Enter/Space) → halaman
+  Detail Bus, mengikuti pola `BusTable` (`bus-row-clickable`,
+  `role="button"`, `tabIndex 0`); `onSelectBus` diteruskan dari App
+  (`openDetail`).
+- Verifikasi: Vitest 284/284, tsc bersih; Playwright rencana 42/42,
+  koridor 22/22, fallback peta 13/13, halte-rute 27/27, keyboard
+  33/33, filter garis rute 11/11, skenario back Detail 18/18.
+  (Angka Vitest/keyboard v1.9.6 di README lama — 243/243 dan 34/34 —
+  adalah klaim yang tidak cocok dengan hasil ukur ulang di main
+  v1.9.6: 241/241 dan 33/33; angka di atas adalah hasil ukur.)
 
 ## v1.10.0 — slide ke-4 "Rencana": rencana perjalanan dinamis (6 Des 2026)
 
