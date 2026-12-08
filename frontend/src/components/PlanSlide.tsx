@@ -644,15 +644,22 @@ export function PlanSlide({
                   </span>
                 </div>
                 <div className="plan-timeline-content">
+                  {/* v1.10.8 (issue #41) — daftar rute samakan dengan
+                      mockup: pill-pil sebaris + arah sebagai daftar
+                      panah di bawahnya (urutan sama dengan pill). */}
                   <div className="plan-leg-routes">
-                    {leg.routes.map((r) => (
-                      <span key={r.code} className="plan-leg-route">
-                        {routeBadge(r.code)}
-                        <span className="small">
-                          {r.direction ? `arah ${r.direction}` : "semua arah"}
-                        </span>
-                      </span>
-                    ))}
+                    <div className="plan-leg-pills">
+                      {leg.routes.map((r) => (
+                        <span key={r.code}>{routeBadge(r.code)}</span>
+                      ))}
+                    </div>
+                    <div className="plan-leg-directions">
+                      {leg.routes.map((r) => (
+                        <div key={r.code} className="plan-leg-direction small">
+                          → {r.direction ? `arah ${r.direction}` : "semua arah"}
+                        </div>
+                      ))}
+                    </div>
                   </div>
                   {next.length === 0 ? (
                     <p className="small">
