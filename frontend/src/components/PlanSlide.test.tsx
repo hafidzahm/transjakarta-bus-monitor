@@ -209,6 +209,26 @@ describe("PlanSlide — Detail Rencana (v1.10.2)", () => {
     expect(screen.getByText(`Memperbarui otomatis • ${fmtClock(NOW)}`)).toBeTruthy();
   });
 
+  it("v1.10.7 (issue #39) — hero card + baris ringkas menampilkan pill koridor per bus", () => {
+    const buses = [
+      bus({ id: "a", bodyNo: "BMP-1", route: "6", etaByParent: { H00123P: 9, H00043P: 19 } }),
+      bus({ id: "b", bodyNo: "BMP-2", route: "6A", etaByParent: { H00123P: 2, H00043P: 12 } }),
+      bus({ id: "c", bodyNo: "BMP-3", route: "6H", etaByParent: { H00123P: 5, H00043P: 15 } }),
+      bus({ id: "d", bodyNo: "BMP-4", route: "6K", etaByParent: { H00043P: 7, B02396P: 11 } }),
+    ];
+    setup({ buses, detailPlanId: DEFAULT_PLANS[0].id });
+    // Leg 1 multi-rute: hero = bus tercepat (6A, 2 min), baris ringkas
+    // 6H (5 min) + 6 (9 min) — pill berbeda per bus (gate naik).
+    const heroes = document.querySelectorAll(".plan-hero-main .route-badge");
+    expect([...heroes].map((b) => b.textContent)).toEqual(["6A", "6K"]);
+    const minis = document.querySelectorAll(".plan-mini-row .route-badge");
+    expect([...minis].map((b) => b.textContent)).toEqual(["6H", "6"]);
+    // Pill koridor juga terikat ke baris bus yang benar (bukan header leg):
+    // baris ringkas "BMP-3" membawa pill 6H.
+    const row3 = screen.getByText("BMP-3").closest(".plan-mini-row");
+    expect(row3?.querySelector(".route-badge")?.textContent).toBe("6H");
+  });
+
   it("klik baris bus di Detail (mouse + Enter/Space) membuka Detail Bus yang benar", () => {
     const { props } = setup({
       buses: [

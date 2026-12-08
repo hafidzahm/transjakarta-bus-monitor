@@ -681,7 +681,9 @@ export function PlanSlide({
                           {heroEtaText(first.etaMin, first.bus, now)}
                         </div>
                         <div className="plan-hero-bus">
-                          {iconBus()} {first.bus.bodyNo || "-"}
+                          {/* v1.10.7 — pill koridor per bus: rute menentukan
+                              gate naik (beda koridor beda gate). */}
+                          {routeBadge(first.bus.route)} {iconBus()} {first.bus.bodyNo || "-"}
                         </div>
                         {/* v1.10.5 — pill peran; etaMin sudah ETA naik
                             (keberangkatan) untuk bus PENAIKAN. Hero hanya
@@ -720,6 +722,8 @@ export function PlanSlide({
                           ) : (
                             rolePill(role)
                           )}
+                          {/* v1.10.7 — pill koridor per bus (gate naik). */}
+                          {routeBadge(bus.route)}
                           <span>{bus.bodyNo || "-"}</span>
                           {etaNode(etaMin, bus, now)}
                         </div>
