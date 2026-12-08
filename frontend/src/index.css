@@ -592,6 +592,21 @@ body {
 .plan-list-live-off { color: var(--color-stale); }
 .plan-live-dot-off { background: var(--color-stale); }
 .plan-conn-hint { color: var(--color-stale); margin: 8px 0 0; }
+/* v1.10.12 (issue #49) — tombol ≡ pindah urutan + switch fetch per
+   rencana + label "Jeda" + keadaan drag + garis penanda posisi drop.
+   Handle memakai touch-action: none supaya tahan 3 detik tidak
+   memicu scroll halaman (swipe carousel tetap jalan dari area kartu,
+   bukan dari handle). */
+.plan-card-head-controls { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.plan-drag-handle { font-size: 1.2rem; line-height: 1; padding: 4px 8px; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.plan-drag-handle:active { cursor: grabbing; }
+.plan-fetch-switch { position: relative; width: 40px; height: 22px; border-radius: 999px; border: 1px solid var(--color-neutral-200); background: var(--color-neutral-200); padding: 0; cursor: pointer; flex-shrink: 0; }
+.plan-fetch-switch-on { background: var(--color-live); border-color: var(--color-live); }
+.plan-fetch-switch-knob { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left 0.15s ease; }
+.plan-fetch-switch-on .plan-fetch-switch-knob { left: 20px; }
+.plan-paused-hint { color: var(--color-stale); margin: 8px 0 0; }
+.plan-card-dragging { position: relative; z-index: 5; opacity: 0.92; box-shadow: var(--elevation-2); }
+.plan-drop-line { height: 3px; border-radius: 2px; background: var(--color-live); margin-top: 10px; }
 .plan-card-journey { margin-top: 8px; }
 .plan-leg-line { margin-top: 8px; }
 .plan-leg-flow { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 2px; }

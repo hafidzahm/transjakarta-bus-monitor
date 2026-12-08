@@ -61,7 +61,8 @@ import { resolveInitialView } from "./lib/viewMode";
 import { detailStateOf, goBackEntries, planStateOf, pushHistoryState, pushPlanHistoryState, replaceHistoryState, replacePlanHistoryState } from "./lib/detailHistory";
 import { SearchCarousel } from "./components/SearchCarousel";
 import {
-  allPlanRouteCodes,
+  enabledPlanRouteCodes,
+  isPlanFetchEnabled,
   loadActivePlanId,
   loadPlans,
   planRouteCodes,
@@ -880,7 +881,8 @@ export function App() {
   }, []);
 
   // v1.10.3 (issue #31) — rencana berubah: perbarui daftar topik
-  // rencana (rute SEMUA rencana tersimpan). TIDAK lagi diterapkan ke
+  // rencana (rute rencana yang fetch-nya ON saja, v1.10.12 issue #49
+  // — rencana OFF tidak ikut, hemat kuota). TIDAK lagi diterapkan ke
   // mode lain (tanpa gabungan/union): daftar ini hanya dipakai saat
   // masuk mode Rencana (efek ganti kartu). Bila sedang di mode
   // Rencana dan Detail tidak terbuka, segarkan topik ref ke daftar
@@ -892,7 +894,7 @@ export function App() {
   // dihapus tidak tertinggal sebagai stale.
   useEffect(() => {
     storeRef.current.clear();
-    planTopicsRef.current = buildRouteTopics(allPlanRouteCodes(plans));
+    planTopicsRef.current = buildRouteTopics(enabledPlanRouteCodes(plans));
     if (cardIndexRef.current === 3 && detailPlanTopicsRef.current.length === 0) {
       setRefTopics(planTopicsRef.current, "plan");
     }
@@ -925,7 +927,11 @@ export function App() {
     if (detailPrevSourceRef.current === null) {
       detailPrevSourceRef.current = topicsSourceRef.current;
     }
-    detailPlanTopicsRef.current = buildRouteTopics(planRouteCodes(plan));
+    // v1.10.12 (issue #49) — rencana OFF: tidak fetch (topik Detail
+    // kosong; Detail menampilkan "Jeda", bukan data live).
+    detailPlanTopicsRef.current = isPlanFetchEnabled(plan)
+      ? buildRouteTopics(planRouteCodes(plan))
+      : [];
     applyCurrentTopics("plan");
     // Muat detail rute rencana itu yang belum ada (fail-open bila
     // fetch gagal: arah tidak difilter, bukan error).
@@ -985,6 +991,14 @@ export function App() {
       setActivePlanId(nextActive);
       saveActivePlanId(nextActive);
     }
+  };
+
+  // v1.10.12 (issue #49) — susun ulang urutan rencana (tombol ≡ di
+  // kartu): ganti array + persist ke localStorage (urutan = urutan
+  // array; tanpa mengubah rencana aktif).
+  const reorderPlans = (next: TravelPlan[]) => {
+    setPlans(next);
+    savePlans(next);
   };
 
   // Halte koridor (dari detail rute) + patokan semu peta koridor.
@@ -1794,6 +1808,7 @@ export function App() {
                 onCloseDetailPlan={closePlanDetail}
                 onSavePlan={savePlan}
                 onDeletePlan={deletePlan}
+                onReorderPlans={reorderPlans}
                 stopList={stopList}
                 routeList={routeList}
                 routesSource={routeListSource}
