@@ -1,11 +1,12 @@
 // Home Rencana + Detail Rencana (v1.10.2, issue #29).
-// Home: daftar kartu ringkas (satu kartu per rencana) — judul +
-// "est. ke" per leg di atas garis panah + 1 bus per leg (tercepat)
-// sebagai pill rute + ETA, dirangkai panah, diakhiri emoji halte
-// tujuan/transfer (ikon emoji kustom per halte, hanya di Home).
-// Tiap kartu ada Ubah/Hapus; ketuk kartu -> page Detail Rencana.
+// Home: daftar kartu hero (v1.10.9, issue #43) — satu kartu per
+// rencana: judul + menu ⋮ (Ubah/Hapus), baris asal → tujuan sekali
+// per kartu, leg pertama hero (ETA besar + "Tiba tujuan ~HH:MM"),
+// leg berikut baris ringkas (pill rute + ETA + jam tiba). Tanpa bus:
+// semua pill rute leg + "—", tanpa jam tiba. Ikon tujuan tampil
+// sekali per kartu (di hero leg pertama). Ketuk kartu -> Detail.
 // Detail: nomor bus, ikon rute, 3 bus per leg + estimasi per bus
-// (est. ke halte tujuan leg itu); tiap baris bus bisa diklik ke
+// (jam tiba di halte tujuan leg itu); tiap baris bus bisa diklik ke
 // Detail Bus. Form (mode ubah): nama rencana, tujuan, tiap leg
 // (halte via RefSearch, ikon emoji, tambah rute via RouteSearch,
 // arah per rute via <select>, hapus leg/rute) — disimpan lewat
@@ -229,6 +230,9 @@ export function PlanSlide({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   // v1.10.6 (issue #37) — menu titik tiga (⋮) di Detail Rencana.
   const [detailMenuOpen, setDetailMenuOpen] = useState(false);
+  // v1.10.9 (issue #43) — menu titik tiga (⋮) per kartu Home: satu
+  // menu terbuka dalam satu waktu (id kartu, null = semua tertutup).
+  const [cardMenuOpenId, setCardMenuOpenId] = useState<string | null>(null);
   // v1.10.3 (issue #31) — entri history untuk form Edit Rencana
   // (tombol back HP), pola yang sama seperti Detail Bus (v1.9.5):
   // buka form -> pushState { tjPlanEdit: draftId }; popstate -> tutup
@@ -295,6 +299,12 @@ export function PlanSlide({
   if (plans.length === 0 && !draft) {
     return (
       <div>
+        <p className="plan-list-subhead small">
+          {`Belum ada rencana • diperbarui ${fmtClock(now)} `}
+          <span className="plan-list-live">
+            <span className="plan-live-dot" aria-hidden="true" /> Live
+          </span>
+        </p>
         <p className="small">
           Belum ada rencana perjalanan. Buat rencana pertamamu — mis. perjalanan kerja
           Mampang → Kuningan → Mega Kuningan.
@@ -759,11 +769,24 @@ export function PlanSlide({
     );
   }
 
-  // --- Home Rencana: daftar kartu ringkas ---
+  // --- Home Rencana: daftar kartu hero (v1.10.9, issue #43) ---
+  // Satu menu ⋮ terbuka dalam satu waktu; tutup menu selalu mereset
+  // konfirmasi Hapus dua langkah (pola yang sama seperti Detail v1.10.6).
+  const closeCardMenu = () => {
+    setCardMenuOpenId(null);
+    setConfirmDeleteId(null);
+  };
   return (
     <div>
+      <p className="plan-list-subhead small">
+        {`${plans.length} rencana aktif • diperbarui ${fmtClock(now)} `}
+        <span className="plan-list-live">
+          <span className="plan-live-dot" aria-hidden="true" /> Live
+        </span>
+      </p>
       {plans.map((plan) => {
         const confirming = confirmDeleteId === plan.id;
+        const menuOpen = cardMenuOpenId === plan.id;
         return (
           <article
             key={plan.id}
@@ -773,34 +796,84 @@ export function PlanSlide({
           >
             <div className="plan-card-head">
               <span className="plan-card-title">{plan.name}</span>
-              <span className="plan-card-actions">
+              <div className="plan-card-menu">
                 <button
                   type="button"
-                  className="btn"
+                  className="btn plan-menu-btn"
+                  aria-label="Menu rencana"
+                  aria-haspopup="menu"
+                  aria-expanded={menuOpen}
                   onClick={(e) => {
                     e.stopPropagation();
-                    setConfirmDeleteId(null);
-                    openDraft(clonePlan(plan));
+                    if (menuOpen) closeCardMenu();
+                    else setCardMenuOpenId(plan.id);
                   }}
-                >
-                  Ubah
-                </button>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (confirming) {
-                      onDeletePlan(plan.id);
-                      setConfirmDeleteId(null);
-                    } else {
-                      setConfirmDeleteId(plan.id);
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape" && menuOpen) {
+                      e.preventDefault();
+                      closeCardMenu();
                     }
                   }}
                 >
-                  {confirming ? "Yakin hapus?" : "Hapus"}
+                  ⋮
                 </button>
-              </span>
+                {menuOpen && (
+                  <>
+                    <div
+                      className="plan-menu-scrim"
+                      aria-hidden="true"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        closeCardMenu();
+                      }}
+                    />
+                    <div
+                      className="plan-menu"
+                      role="menu"
+                      onClick={(e) => e.stopPropagation()}
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") {
+                          e.preventDefault();
+                          closeCardMenu();
+                        }
+                      }}
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          closeCardMenu();
+                          openDraft(clonePlan(plan));
+                        }}
+                      >
+                        {iconPencil()} Ubah
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          if (confirming) {
+                            onDeletePlan(plan.id);
+                            closeCardMenu();
+                          } else {
+                            setConfirmDeleteId(plan.id);
+                          }
+                        }}
+                      >
+                        {iconTrash()} {confirming ? "Yakin hapus?" : "Hapus"}
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+            {/* v1.10.9 — baris asal → tujuan sekali per kartu (bukan per leg). */}
+            <div className="plan-card-route">
+              <span className="plan-route-dot" aria-hidden="true" />
+              <span>{plan.legs[0].stopName}</span>
+              <span aria-hidden="true">→</span>
+              <span aria-hidden="true">📍</span>
+              <span>{plan.destination.stopName}</span>
             </div>
             <div
               className="plan-card-journey"
@@ -817,46 +890,71 @@ export function PlanSlide({
               {plan.legs.map((leg, li) => {
                 const destCode = legDestinationCode(plan, li);
                 // v1.10.3 — teruskan destCode: bus penurunan saja
-                // dikecualikan; firstBus adalah bus valid tercepat.
+                // dikecualikan; first adalah bus valid tercepat.
                 const next = nextBusesForLeg(buses, leg, routeDetailsById, destCode);
                 const first = next[0];
                 const destEta = first ? destEtaOfBus(first.bus, destCode) : null;
-                const estText =
-                  destEta !== null
-                    ? `est. ke ${destEta} min`
-                    : first
-                      ? `est. ke ${first.etaMin} min`
-                      : "est. ke —";
-                const arrivalIcon =
-                  li + 1 < plan.legs.length ? plan.legs[li + 1].icon : plan.destination.icon;
+                // v1.10.9 — "Tiba tujuan ~HH:MM" menggantikan
+                // "est. ke X min": jam tiba di tujuan leg (now +
+                // destEta), fallback ke ETA halte naik bila bus tanpa
+                // ETA ke tujuan; tanpa bus -> tanpa jam tiba.
+                const arrivalMin = destEta ?? (first ? first.etaMin : null);
+                const arrivalText =
+                  first && arrivalMin !== null
+                    ? `Tiba tujuan ~${arrivalClock(arrivalMin, first.bus, now)}`
+                    : null;
                 const firstEta = first ? firstEtaText(first.etaMin, first.bus, now) : null;
+                // v1.10.3 (issue #31) — 1 pill rute saja: rute dari
+                // bus pertama (tercepat) leg itu. Pill DINAMIS:
+                // dihitung ulang dari first.bus.route di setiap
+                // render/tick; bila bus tercepat berganti rute, pill
+                // + ETA ikut berubah. Fallback bila belum ada bus:
+                // semua pill rute leg (seperti semula) + "—".
+                const pills = first ? (
+                  <span key={first.bus.route} className="plan-leg-route">
+                    {routeBadge(first.bus.route)}
+                  </span>
+                ) : (
+                  leg.routes.map((r) => (
+                    <span key={r.code} className="plan-leg-route">
+                      {routeBadge(r.code)}
+                    </span>
+                  ))
+                );
+                if (li === 0) {
+                  // Leg pertama = hero: ETA besar + jam tiba tujuan.
+                  // Ikon tujuan tampil SEKALI per kartu, di sini.
+                  return (
+                    <div className="plan-leg-line plan-card-hero" key={leg.id}>
+                      <div className="plan-card-hero-main">
+                        <div className="plan-card-hero-left">
+                          <div className="plan-card-hero-top">
+                            {pills}
+                            <span className="plan-card-hero-eta">
+                              {first ? heroEtaText(first.etaMin, first.bus, now) : "—"}
+                            </span>
+                          </div>
+                          {/* v1.10.5 — pill peran bus tercepat leg ini
+                              (PENAIKAN dan PENURUNAN; keputusan
+                              Abdul 8 Des ~13:16 WIB — pill PENAIKAN
+                              adalah sinyal bus bisa dinaiki). */}
+                          {rolePill(first?.role)}
+                          {arrivalText ? <div className="small">{arrivalText}</div> : null}
+                        </div>
+                        {plan.destination.icon ? (
+                          <span className="plan-card-dest-icon" aria-hidden="true">
+                            {plan.destination.icon}
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+                  );
+                }
+                // Leg berikut = baris ringkas: pill + ETA + jam tiba.
                 return (
                   <div className="plan-leg-line" key={leg.id}>
-                    <div className="plan-leg-est">{estText}</div>
                     <div className="plan-leg-flow">
-                      {li === 0 && leg.icon ? (
-                        <span className="plan-stop-icon" aria-hidden="true">
-                          {leg.icon}
-                        </span>
-                      ) : null}
-                      {/* v1.10.3 (issue #31) — 1 pill rute saja: rute
-                          dari bus pertama (tercepat) leg itu. Pill
-                          DINAMIS: dihitung ulang dari firstBus.route di
-                          setiap render/tick; bila bus tercepat berganti
-                          rute, pill + ETA + "est. ke" ikut berubah.
-                          Fallback bila belum ada bus: semua pill rute
-                          leg (seperti semula) + "—". */}
-                      {first ? (
-                        <span key={first.bus.route} className="plan-leg-route">
-                          {routeBadge(first.bus.route)}
-                        </span>
-                      ) : (
-                        leg.routes.map((r) => (
-                          <span key={r.code} className="plan-leg-route">
-                            {routeBadge(r.code)}
-                          </span>
-                        ))
-                      )}
+                      {pills}
                       <span
                         className={
                           firstEta?.colorCls ? `plan-first-eta eta-${firstEta.colorCls}` : "plan-first-eta"
@@ -864,20 +962,8 @@ export function PlanSlide({
                       >
                         {firstEta ? firstEta.text : "—"}
                       </span>
-                      {/* v1.10.5 — pill peran bus tercepat leg ini. */}
                       {rolePill(first?.role)}
-                      <span className="plan-arrow" aria-hidden="true">
-                        →
-                      </span>
-                      {arrivalIcon ? (
-                        <span className="plan-stop-icon" aria-hidden="true">
-                          {arrivalIcon}
-                        </span>
-                      ) : (
-                        <span className="plan-stop-icon plan-stop-icon-empty" aria-hidden="true">
-                          ●
-                        </span>
-                      )}
+                      {arrivalText ? <span className="small">{arrivalText}</span> : null}
                     </div>
                   </div>
                 );

@@ -564,10 +564,11 @@ body {
 .plan-form-leg { border: 1px dashed var(--color-neutral-200); border-radius: 8px; padding: 10px 12px; margin-top: 10px; }
 .plan-form-leg .ref-combo { margin-top: 8px; }
 
-/* Kartu rencana ringkas + Detail Rencana (v1.10.2, issue #29).
-   Kartu gelap meniru .bus-card: judul + tombol Ubah/Hapus di kepala,
-   perjalanan (pill rute + ETA bus pertama + panah + emoji halte) di
-   bawahnya. "Est. ke" per leg di atas garis panah, rata kanan. */
+/* Kartu rencana hero + Detail Rencana (v1.10.2, issue #29;
+   kartu hero v1.10.9, issue #43). Kartu gelap meniru .bus-card:
+   judul + menu ⋮ di kepala, baris asal → tujuan sekali per kartu,
+   leg pertama hero (ETA besar + "Tiba tujuan ~HH:MM"), leg berikut
+   baris ringkas (pill rute + ETA + jam tiba). */
 .plan-card {
   background: var(--color-neutral-100);
   border: 1px solid var(--color-neutral-200);
@@ -582,15 +583,22 @@ body {
 }
 .plan-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; min-width: 0; }
 .plan-card-title { font-weight: 700; min-width: 0; overflow-wrap: break-word; }
-.plan-card-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.plan-card-menu { position: relative; flex-shrink: 0; }
+.plan-list-subhead { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 8px; color: var(--color-neutral-700); }
+.plan-list-live { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: var(--color-live); }
+.plan-live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--color-live); flex-shrink: 0; }
+.plan-card-route { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; font-weight: 600; }
+.plan-route-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--color-live); flex-shrink: 0; }
 .plan-card-journey { margin-top: 8px; }
 .plan-leg-line { margin-top: 8px; }
-.plan-leg-est { text-align: right; font-size: 0.85rem; color: var(--color-neutral-700); }
 .plan-leg-flow { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
 .plan-first-eta { font-weight: 700; white-space: nowrap; }
-.plan-arrow { color: var(--color-neutral-700); flex: 1 1 24px; text-align: center; }
-.plan-stop-icon { font-size: 1.4rem; line-height: 1; flex-shrink: 0; }
-.plan-stop-icon-empty { font-size: 0.8rem; color: var(--color-neutral-700); }
+.plan-card-hero { border-top: 1px solid var(--color-neutral-200); padding-top: 8px; }
+.plan-card-hero-main { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.plan-card-hero-left { min-width: 0; }
+.plan-card-hero-top { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
+.plan-card-hero-eta { font-size: 2rem; font-weight: 800; line-height: 1.1; white-space: nowrap; }
+.plan-card-dest-icon { font-size: 2rem; line-height: 1; flex-shrink: 0; }
 .plan-detail h3 { margin: 10px 0 0; }
 
 /* Detail Rencana — layout timeline (v1.10.6, issue #37). Garis vertikal
