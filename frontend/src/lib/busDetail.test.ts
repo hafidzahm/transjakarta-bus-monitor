@@ -113,6 +113,64 @@ describe("buildUpcomingStops — jalur cadangan (urutan trip + etaByParent)", ()
   });
 });
 
+describe("buildUpcomingStops — label peran duplikat (v1.10.5, issue #35)", () => {
+  const NAMES_6K: Record<string, string> = {
+    H00043P: "Kuningan",
+    B00163P: "BNI Syariah",
+    B02396P: "Mega Kuningan",
+  };
+  const stopName6K = (code: string) => NAMES_6K[code.toUpperCase()];
+
+  it("halte muncul dua kali (ala DMR-250236): pertama PENURUNAN 5 min, kedua PENAIKAN 11 min; halte lain tanpa peran", () => {
+    const b = bus({
+      nextStop: { raw: "H00043P-Kuningan", code: "H00043P", name: "Kuningan" },
+      stops: [
+        { parent_stop_id: "H00043P", eta: 5 },
+        { parent_stop_id: "H00043P", eta: 11 },
+        { parent_stop_id: "B00163P", eta: 11 },
+        { parent_stop_id: "B02396P", eta: 17 },
+      ],
+      etaByParent: { H00043P: 5, B00163P: 11, B02396P: 17 },
+    });
+    const out = buildUpcomingStops(b, { stopName: stopName6K });
+    expect(out.map((s) => s.code)).toEqual(["H00043P", "H00043P", "B00163P", "B02396P"]);
+    expect(out.map((s) => s.etaMin)).toEqual([5, 11, 11, 17]);
+    expect(out[0].role).toBe("dropoff");
+    expect(out[1].role).toBe("pickup");
+    expect(out[2].role).toBeUndefined();
+    expect(out[3].role).toBeUndefined();
+  });
+
+  it("kode tunggal: tanpa peran", () => {
+    const b = bus({
+      stops: [
+        { parent_stop_id: "H00123P", eta: 4 },
+        { parent_stop_id: "B06782P", eta: 6 },
+      ],
+      etaByParent: { H00123P: 4, B06782P: 6 },
+    });
+    const out = buildUpcomingStops(b, { stopName });
+    expect(out.every((s) => s.role === undefined)).toBe(true);
+  });
+
+  it("jalur cadangan: duplikat di urutan trip juga ditandai", () => {
+    const loop: RouteDirection = {
+      ...DIRECTION,
+      stops: [
+        { code: "H00123P", name: "Mampang Prapatan", index: 0 },
+        { code: "B06782P", name: "Mampang 10", index: 1 },
+        { code: "H00123P", name: "Mampang Prapatan", index: 2 },
+      ],
+    };
+    const b = bus({ stops: undefined, tripId: undefined, etaByParent: { H00123P: 3, B06782P: 6 } });
+    const out = buildUpcomingStops(b, { stopName, directions: [loop] });
+    expect(out.map((s) => s.code)).toEqual(["H00123P", "B06782P", "H00123P"]);
+    expect(out[0].role).toBe("dropoff");
+    expect(out[1].role).toBeUndefined();
+    expect(out[2].role).toBe("pickup");
+  });
+});
+
 describe("buildUpcomingStops — kasus kosong", () => {
   it("tanpa stops & tanpa directions -> []", () => {
     expect(buildUpcomingStops(bus({}), { stopName })).toEqual([]);

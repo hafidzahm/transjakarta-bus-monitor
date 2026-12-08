@@ -20,7 +20,7 @@ import { useEffect, useRef, useState } from "react";
 import { ROUTE_INFO, type SeedStop } from "../data/seeds";
 import { etaCellForMinutes, terminiForRoute, type BusRecord } from "../lib/bus";
 import { goBackEntries, planStateOf, pushPlanHistoryState, replacePlanHistoryState } from "../lib/detailHistory";
-import { destEtaOfBus, legDestinationCode, nextBusesForLeg } from "../lib/planEta";
+import { destEtaOfBus, legDestinationCode, nextBusesForLeg, type BusRole } from "../lib/planEta";
 import { newLegId, newPlanId, sanitizeIcon, type PlanLeg, type TravelPlan } from "../lib/plans";
 import type { RouteDetail } from "../lib/routeDirections";
 import type { RouteSearchItem } from "../lib/routes";
@@ -109,6 +109,18 @@ function etaNode(etaMin: number, bus: BusRecord, now: number) {
   return (
     <span className={`eta-${c.colorCls}`}>
       {c.etaInt} min <span className="small">{c.clock}</span>
+    </span>
+  );
+}
+
+/** Pill peran bus (v1.10.5, issue #35): PENAIKAN hijau (bisa dinaiki)
+/ PENURUNAN kuning (hanya turun); null bila peran tidak diketahui
+(fail-open, tanpa label yang menyesatkan). */
+function rolePill(role: BusRole | undefined) {
+  if (!role) return null;
+  return (
+    <span className={`plan-role-pill plan-role-${role}`}>
+      {role === "pickup" ? "PENAIKAN" : "PENURUNAN"}
     </span>
   );
 }
@@ -511,7 +523,7 @@ export function PlanSlide({
                   pesan pertama.
                 </p>
               ) : (
-                next.map(({ bus, etaMin }) => {
+                next.map(({ bus, etaMin, role }) => {
                   const destEta = destEtaOfBus(bus, destCode);
                   return (
                     <div
@@ -529,6 +541,9 @@ export function PlanSlide({
                     >
                       {routeBadge(bus.route)}
                       <span>{bus.bodyNo || "-"}</span>
+                      {/* v1.10.5 — pill peran; etaMin sudah ETA naik
+                          (keberangkatan) untuk bus PENAIKAN. */}
+                      {rolePill(role)}
                       {etaNode(etaMin, bus, now)}
                       <span className="small">
                         est. ke {destEta !== null ? `${destEta} min` : "—"}
@@ -653,6 +668,8 @@ export function PlanSlide({
                       >
                         {firstEta ? firstEta.text : "—"}
                       </span>
+                      {/* v1.10.5 — pill peran bus tercepat leg ini. */}
+                      {rolePill(first?.role)}
                       <span className="plan-arrow" aria-hidden="true">
                         →
                       </span>

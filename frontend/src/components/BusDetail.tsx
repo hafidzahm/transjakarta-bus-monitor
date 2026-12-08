@@ -133,6 +133,15 @@ export function BusDetail({ bus, now, refStop, stopName, stopListType, direction
                 <StopIcon type={stopTypeOf({ code: s.code }, stopListType)} />
                 <span className="bus-detail-stop-name">{s.name}</span>
                 {s.isRef && <span className="bus-detail-ref-tag">Patokan</span>}
+                {/* v1.10.5 (issue #35) — halte yang muncul dua kali:
+                    pertama PENURUNAN (bus tiba), kedua PENAIKAN (bus
+                    berangkat lagi). Hanya bila peran diketahui. */}
+                {s.role === "pickup" && (
+                  <span className="bus-detail-role-tag bus-detail-role-pickup">PENAIKAN</span>
+                )}
+                {s.role === "dropoff" && (
+                  <span className="bus-detail-role-tag bus-detail-role-dropoff">PENURUNAN</span>
+                )}
               </div>
               <div className="bus-detail-eta">{etaNode(s.etaMin, bus, now)}</div>
             </div>

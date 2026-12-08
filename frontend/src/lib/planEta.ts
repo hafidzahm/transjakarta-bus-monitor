@@ -12,15 +12,18 @@
 //   null), bus TIDAK dibuang (fail-open — lebih baik menampilkan bus
 //   yang mungkin salah arah daripada menyembunyikan bus yang benar).
 //   Detail dimuat di latar belakang saat rencana aktif dipilih (App).
-// - Filter tujuan (v1.10.4, issue #33, Opsi B): bila rute leg
-//   menyimpan `destination` (dipilih pengguna di form edit), bus valid
-//   hanya bila `tripHead` live-nya cocok dengan tujuan itu
-//   (substring dua arah, case-insensitive; fail-open bila tripHead
-//   kosong). Dipakai membedakan bus penaikan vs penurunan saja pada
-//   rute loop (6K di Kuningan: "Karet" = penaikan, "Kuningan" =
-//   penurunan doang) — sinyal `etaByParent`/`stops` saja tidak cukup,
-//   karena ETA server bersifat berbasis rute/loop (bus penurunan pun
-//   punya ETA ke halte tujuan).
+// - Filter tujuan (v1.10.4, issue #33, Opsi B; DIPERBAIKI v1.10.5,
+//   issue #35): bila rute leg menyimpan `destination` (dipilih
+//   pengguna di form edit), bus valid bila `tripHead` live-nya cocok
+//   dengan tujuan itu (substring dua arah, case-insensitive;
+//   fail-open bila tripHead kosong) ATAU peran bus di halte naik dari
+//   `stops` adalah PENAIKAN. `tripHead` hanya tujuan trip bus SAAT
+//   INI — pada rute loop, trip menuju Kuningan berakhir di Kuningan
+//   lalu bus yang sama lanjut sebagai trip berikut (bukti live
+//   DMR-250236: tripHead "KUNINGAN" tapi `stops`-nya memuat Kuningan
+//   dua kali + lanjutan ke Mega Kuningan; v1.10.4 membuang bus ini
+//   karena tripHead-nya "Kuningan" ≠ "Karet"). `stops` yang
+//   menentukan bila keduanya bertentangan.
 // - Urutan: ETA menaik, ambil 3 teratas. `BusStore.visible()` /
 //   `etaRef()` tidak dipakai — keduanya patokan-sentris.
 import type { BusRecord } from "./bus";
@@ -29,20 +32,32 @@ import type { PlanLeg, TravelPlan } from "./plans";
 import type { RouteDetail } from "./routeDirections";
 import { classifyBusDirection } from "./routeDirections";
 
-/** Kode halte dari array `stops` mentah bus (sisa halte trip):
-    `parent_stop_id` / `parentStopId` tiap entri; entri tanpa kode
-    dilewati (bukan bukti). Sama seperti parsing `buildUpcomingStops`
-    (busDetail.ts). */
-function stopCodesOfBus(bus: BusRecord): string[] {
+function etaNum(v: unknown): number | null {
+  if (v === undefined || v === null || v === "") return null;
+  const n = parseFloat(String(v));
+  return isNaN(n) ? null : n;
+}
+
+/** Entri (kode, eta) dari array `stops` mentah bus (sisa halte trip):
+    `parent_stop_id` / `parentStopId` + `eta` tiap entri; entri tanpa
+    kode dilewati (bukan bukti). Sama seperti parsing
+    `buildUpcomingStops` (busDetail.ts). */
+function stopEntriesOfBus(bus: BusRecord): { code: string; eta: number | null }[] {
   const arr = Array.isArray(bus.stops) ? (bus.stops as unknown[]) : null;
   if (!arr) return [];
-  const out: string[] = [];
+  const out: { code: string; eta: number | null }[] = [];
   for (const e of arr) {
     const codeRaw = pick(e, ["parent_stop_id", "parentStopId"]);
     if (codeRaw === undefined || codeRaw === null || !String(codeRaw)) continue;
-    out.push(String(codeRaw));
+    out.push({ code: String(codeRaw), eta: etaNum(pick(e, ["eta"])) });
   }
   return out;
+}
+
+/** Kode halte dari array `stops` mentah bus (turunan
+    `stopEntriesOfBus`, tanpa eta). */
+function stopCodesOfBus(bus: BusRecord): string[] {
+  return stopEntriesOfBus(bus).map((e) => e.code);
 }
 
 function codesEqual(a: string, b: string): boolean {
@@ -89,9 +104,75 @@ export function tripHeadMatchesDestination(bus: BusRecord, destination: string):
   return head.includes(dest) || dest.includes(head);
 }
 
+/** Peran bus di satu halte ("pickup" = bisa dinaiki di sana,
+    "dropoff" = hanya menurunkan, trip berakhir di sana). Dipakai
+    filter tujuan + pill peran di UI Rencana/Detail Bus. */
+export type BusRole = "pickup" | "dropoff";
+
+/** v1.10.5 (issue #35, usulan Abdul) — peran bus di halte naik,
+    ditentukan dari array `stops` (bukan dari `tripHead` semata):
+    - PENAIKAN: halte naik muncul DUA kali (bus tiba mengakhiri trip,
+      lalu berangkat lagi sebagai trip berikut — putar di halte;
+      bukti live DMR-250236: Kuningan 5 min lalu 11 min), ATAU kode
+      tujuan leg ada sesudah kemunculan pertama halte naik (bus
+      melewati halte naik menuju tujuan), ATAU ada halte lanjutan
+      sesudahnya (bus melewati halte naik — bisa dinaiki di sana;
+      sampai tujuan atau tidak diputuskan gerbang
+      `busContinuesToDestination` yang terpisah).
+    - PENURUNAN: `stops` berakhir di/pada halte naik (tidak ada
+      lanjutan) — trip bus berakhir di sana.
+    - undefined (tidak diketahui): `stops` kosong/tidak terbaca, atau
+      halte naik tidak ada di `stops` — fail-open, bus tetap tampil
+      tanpa label peran yang menyesatkan. */
+export function busRoleAtStop(
+  bus: BusRecord,
+  stopCode: string,
+  destCode?: string,
+): BusRole | undefined {
+  const codes = stopCodesOfBus(bus);
+  if (codes.length === 0) return undefined;
+  const first = codes.findIndex((c) => codesEqual(c, stopCode));
+  if (first < 0) return undefined;
+  const after = codes.slice(first + 1);
+  // Duplikat: halte naik muncul lagi sesudah kemunculan pertama.
+  if (after.some((c) => codesEqual(c, stopCode))) return "pickup";
+  // Tujuan leg ada sesudah halte naik.
+  if (destCode && after.some((c) => codesEqual(c, destCode))) return "pickup";
+  // `stops` berakhir di/pada halte naik.
+  if (first === codes.length - 1) return "dropoff";
+  // Melewati halte naik ke halte lain.
+  return "pickup";
+}
+
+/** v1.10.5 (issue #35) — ETA naik (boarding ETA) bus di halte naik:
+    ETA kemunculan KEDUA halte naik di `stops` (keberangkatan — mis.
+    6K DMR-250236 di Kuningan: tiba 5 min, berangkat 11 min; penumpang
+    naik saat bus berangkat). Null bila kemunculan kedua tidak ada /
+    tidak membawa eta / eta-nya negatif (pemanggil jatuh ke ETA server
+    ke halte naik, yaitu kedatangan). */
+export function boardingEtaAtStop(bus: BusRecord, stopCode: string): number | null {
+  const entries = stopEntriesOfBus(bus);
+  let seen = 0;
+  for (const e of entries) {
+    if (!codesEqual(e.code, stopCode)) continue;
+    seen += 1;
+    if (seen === 2) {
+      if (e.eta !== null && e.eta >= 0) return e.eta;
+      return null;
+    }
+  }
+  return null;
+}
+
 export interface LegBus {
   bus: BusRecord;
+  /** ETA naik (boarding ETA): untuk bus PENAIKAN = ETA kemunculan
+      kedua halte naik (keberangkatan); untuk yang lain = ETA server
+      ke halte naik (kedatangan). Dipakai urutan + tampilan. */
   etaMin: number;
+  /** v1.10.5 — peran bus di halte naik (dari `stops`); undefined
+      bila tidak dapat ditentukan (fail-open, tanpa label peran). */
+  role?: BusRole;
 }
 
 export function nextBusesForLeg(
@@ -123,15 +204,27 @@ export function nextBusesForLeg(
         }
       }
     }
-    // v1.10.4 (issue #33, Opsi B) — filter tujuan: bila rute leg
-    // menyimpan `destination` (dropdown "Tujuan" di form edit), bus
-    // valid hanya bila tripHead live-nya cocok dengan tujuan itu.
-    // Fail-open bila tripHead kosong (di dalam helper).
-    if (route.destination && !tripHeadMatchesDestination(b, route.destination)) continue;
+    // v1.10.4 (issue #33, Opsi B) + v1.10.5 (issue #35) — filter
+    // tujuan: bila rute leg menyimpan `destination` (dropdown "Tujuan"
+    // di form edit), bus valid bila tripHead live-nya cocok dengan
+    // tujuan itu ATAU peran bus di halte naik (dari `stops`) adalah
+    // PENAIKAN. Fail-open bila tripHead kosong (di dalam helper) dan
+    // bila `stops` tidak memberi bukti peran (role undefined — bukan
+    // "pickup", jadi bus tetap dikecualikan bila tripHead tidak cocok).
+    const role = busRoleAtStop(b, ref.code, destCode);
+    if (
+      route.destination &&
+      !tripHeadMatchesDestination(b, route.destination) &&
+      role !== "pickup"
+    )
+      continue;
     const eta = serverEtaForRef(b, ref);
     if (eta === null || eta < 0) continue;
     if (destCode && !busContinuesToDestination(b, destCode)) continue;
-    out.push({ bus: b, etaMin: eta });
+    // v1.10.5 — ETA naik: bus PENAIKAN ditampilkan dengan ETA
+    // keberangkatan (kemunculan kedua halte naik), bukan kedatangan.
+    const boarding = role === "pickup" ? boardingEtaAtStop(b, ref.code) : null;
+    out.push({ bus: b, etaMin: boarding ?? eta, role });
   }
   out.sort((a, b2) => a.etaMin - b2.etaMin);
   return out.slice(0, 3);
