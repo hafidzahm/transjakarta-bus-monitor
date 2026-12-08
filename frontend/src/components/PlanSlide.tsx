@@ -22,12 +22,12 @@
 // Catatan: RefSearch/RouteSearch dipakai dengan `idPrefix` unik per
 // field (v1.10.0) — id default-nya ("refSearch"/"routeSearch") hanya
 // untuk pemakaian tunggal di slide Halte/Rute.
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { ROUTE_INFO, type SeedStop } from "../data/seeds";
 import { etaCellForMinutes, fmtClock, terminiForRoute, type BusRecord } from "../lib/bus";
 import { goBackEntries, planStateOf, pushPlanHistoryState, replacePlanHistoryState } from "../lib/detailHistory";
 import { destEtaOfBus, legDestinationCode, nextBusesForLeg, type BusRole } from "../lib/planEta";
-import { newLegId, newPlanId, sanitizeIcon, type PlanLeg, type TravelPlan } from "../lib/plans";
+import { isPlanFetchEnabled, movePlan, newLegId, newPlanId, sanitizeIcon, type PlanLeg, type TravelPlan } from "../lib/plans";
 import type { RouteDetail } from "../lib/routeDirections";
 import type { RouteSearchItem } from "../lib/routes";
 import { routeBadge } from "./busCells";
@@ -42,6 +42,9 @@ export interface PlanSlideProps {
   onCloseDetailPlan: () => void;
   onSavePlan: (plan: TravelPlan) => void;
   onDeletePlan: (id: string) => void;
+  /** v1.10.12 (issue #49) — susun ulang urutan rencana (tombol ≡):
+      App mengganti array + persist ke localStorage. */
+  onReorderPlans: (plans: TravelPlan[]) => void;
   stopList: SeedStop[];
   routeList: RouteSearchItem[];
   routesSource: "api" | "seed" | "loading";
@@ -216,6 +219,26 @@ function firstEtaText(etaMin: number, bus: BusRecord, now: number): { text: stri
   return { text: `${c.etaInt} min`, colorCls: c.colorCls };
 }
 
+/** Label jam tiba di kartu Home (v1.10.12, issue #49, Opsi B):
+    leg terakhir → "Tiba tujuan ~HH:MM"; leg lain → "Tiba di {nama
+    halte tujuan leg} ~HH:MM" (nama dari halte naik leg berikut).
+    Menggantikan label "Tiba tujuan" lama yang menjanjikan sampai
+    tujuan akhir padahal itu jam tiba di halte transfer (bukti HP:
+    hero Gawe ~17:51 vs leg 2 ~18:46). Null bila tidak ada jam tiba. */
+function legArrivalLabel(
+  plan: TravelPlan,
+  li: number,
+  arrivalMin: number | null,
+  bus: BusRecord,
+  now: number,
+): string | null {
+  if (arrivalMin === null) return null;
+  const clock = arrivalClock(arrivalMin, bus, now);
+  if (li >= plan.legs.length - 1) return `Tiba tujuan ~${clock}`;
+  const destName = plan.legs[li + 1].stopName;
+  return `Tiba di ${destName} ~${clock}`;
+}
+
 export function PlanSlide({
   plans,
   detailPlanId,
@@ -223,6 +246,7 @@ export function PlanSlide({
   onCloseDetailPlan,
   onSavePlan,
   onDeletePlan,
+  onReorderPlans,
   stopList,
   routeList,
   routesSource,
@@ -242,6 +266,27 @@ export function PlanSlide({
   // v1.10.9 (issue #43) — menu titik tiga (⋮) per kartu Home: satu
   // menu terbuka dalam satu waktu (id kartu, null = semua tertutup).
   const [cardMenuOpenId, setCardMenuOpenId] = useState<string | null>(null);
+  // v1.10.12 (issue #49) — pindah urutan kartu (tombol ≡): tekan
+  // tahan 3 detik di ≡ → mode drag (kartu terangkat) → geser ke
+  // atas/bawah → lepas untuk menaruh. Lepas sebelum 3 detik = tap
+  // biasa (tidak terjadi apa-apa). Keyboard TIDAK didukung untuk
+  // pindah urutan (hanya drag pointer) — keterbatasan yang dicatat.
+  const [dragPlanId, setDragPlanId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<{ id: string; before: boolean } | null>(null);
+  const holdTimerRef = useRef<number | null>(null);
+  const dragStartYRef = useRef(0);
+  const dragPlanRef = useRef<string | null>(null);
+  const cardElsRef = useRef(new Map<string, HTMLElement>());
+  const suppressCardClickRef = useRef(false);
+  const dropTargetRef = useRef<{ id: string; before: boolean } | null>(null);
+  // Timer tahan-3-detik dibersihkan saat unmount supaya tidak bocor.
+  // (useEffect HARUS di sini — sebelum early return form/Detail —
+  // supaya urutan hooks stabil di semua render.)
+  useEffect(() => {
+    return () => {
+      if (holdTimerRef.current !== null) window.clearTimeout(holdTimerRef.current);
+    };
+  }, []);
   // v1.10.3 (issue #31) — entri history untuk form Edit Rencana
   // (tombol back HP), pola yang sama seperti Detail Bus (v1.9.5):
   // buka form -> pushState { tjPlanEdit: draftId }; popstate -> tutup
@@ -565,6 +610,10 @@ export function PlanSlide({
   const detailPlan = detailPlanId ? plans.find((p) => p.id === detailPlanId) ?? null : null;
   if (detailPlan) {
     const confirming = confirmDeleteId === detailPlan.id;
+    // v1.10.12 (issue #49) — rencana OFF: Detail tidak memakai data
+    // live sama sekali (semua leg tampil kosong + pesan "Jeda").
+    const detailBuses = isPlanFetchEnabled(detailPlan) ? buses : [];
+    const detailEnabled = isPlanFetchEnabled(detailPlan);
     // Menu titik tiga (⋮): Ubah/Hapus disembunyikan di sini (v1.10.6).
     // Tutup menu selalu mereset konfirmasi Hapus dua langkah.
     const closeDetailMenu = () => {
@@ -658,7 +707,8 @@ export function PlanSlide({
                 : detailPlan.destination.stopName;
             // v1.10.3 — teruskan destCode: bus penurunan saja dikecualikan
             // (juga di Detail, bukan hanya kartu ringkas).
-            const next = nextBusesForLeg(buses, leg, routeDetailsById, destCode);
+            // v1.10.12 — rencana OFF: detailBuses kosong (tanpa data live).
+            const next = nextBusesForLeg(detailBuses, leg, routeDetailsById, destCode);
             const first = next[0];
             const rest = next.slice(1);
             return (
@@ -694,7 +744,9 @@ export function PlanSlide({
                   </div>
                   {next.length === 0 ? (
                     <p className="small">
-                      {connected ? (
+                      {!detailEnabled ? (
+                        <>Jeda — fetch data rencana ini dimatikan.</>
+                      ) : connected ? (
                         <>
                           Belum ada bus live {leg.routes.map((r) => r.code).join(", ")} — menunggu
                           pesan pertama.
@@ -806,32 +858,194 @@ export function PlanSlide({
     setCardMenuOpenId(null);
     setConfirmDeleteId(null);
   };
+  // v1.10.12 (issue #49) — pindah urutan kartu (tombol ≡). Timer
+  // 3 detik dibersihkan saat unmount (efek di atas, sebelum early
+  // return) supaya tidak bocor.
+  const cancelHold = () => {
+    if (holdTimerRef.current !== null) {
+      window.clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+  };
+  const endDrag = (drop: boolean) => {
+    cancelHold();
+    const id = dragPlanRef.current;
+    dragPlanRef.current = null;
+    setDragPlanId(null);
+    const target = dropTargetRef.current;
+    dropTargetRef.current = null;
+    setDropTarget(null);
+    const el = id ? cardElsRef.current.get(id) : undefined;
+    if (el) {
+      el.style.transform = "";
+      el.style.pointerEvents = "";
+    }
+    if (!drop || !id || !target || target.id === id) return;
+    const toIndex = plans.findIndex((p) => p.id === target.id) + (target.before ? 0 : 1);
+    const next = movePlan(plans, id, toIndex);
+    if (next.some((p, i) => p.id !== plans[i]?.id)) onReorderPlans(next);
+    // Klik yang menyusul pointerup tidak boleh membuka Detail.
+    suppressCardClickRef.current = true;
+    window.setTimeout(() => {
+      suppressCardClickRef.current = false;
+    }, 100);
+  };
+  const cancelDrag = () => {
+    cancelHold();
+    const id = dragPlanRef.current;
+    dragPlanRef.current = null;
+    setDragPlanId(null);
+    dropTargetRef.current = null;
+    setDropTarget(null);
+    const el = id ? cardElsRef.current.get(id) : undefined;
+    if (el) {
+      el.style.transform = "";
+      el.style.pointerEvents = "";
+    }
+  };
+  const handleDragPointerDown = (e: React.PointerEvent<HTMLButtonElement>, planId: string) => {
+    e.stopPropagation();
+    e.preventDefault();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Abaikan — capture tidak didukung di semua lingkungan.
+    }
+    const startY = e.clientY;
+    cancelHold();
+    holdTimerRef.current = window.setTimeout(() => {
+      holdTimerRef.current = null;
+      dragPlanRef.current = planId;
+      dragStartYRef.current = startY;
+      setDragPlanId(planId);
+      // Kartu yang digeser tidak boleh menutupi kartu lain dari
+      // elementFromPoint (pointer-events none; pointermove tetap
+      // sampai ke handle karena pointer capture).
+      const cardEl = cardElsRef.current.get(planId);
+      if (cardEl) cardEl.style.pointerEvents = "none";
+      try {
+        navigator.vibrate?.(50);
+      } catch {
+        // Abaikan (bukan semua perangkat mendukung vibrate).
+      }
+    }, 3000);
+  };
+  const handleDragPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const id = dragPlanRef.current;
+    if (!id) return; // Masih tahan (< 3 detik) — gerakan diabaikan.
+    e.preventDefault();
+    const dy = e.clientY - dragStartYRef.current;
+    const el = cardElsRef.current.get(id);
+    if (el) el.style.transform = `translateY(${dy}px)`;
+    const under = document.elementFromPoint(e.clientX, e.clientY);
+    const article = under?.closest?.("[data-plan-id]") as HTMLElement | null;
+    let target: { id: string; before: boolean } | null = null;
+    if (article && article.dataset.planId && article.dataset.planId !== id) {
+      const rect = article.getBoundingClientRect();
+      target = { id: article.dataset.planId, before: e.clientY < rect.top + rect.height / 2 };
+    } else {
+      // Di luar kartu (atas/bawah daftar atau celah antar kartu):
+      // pakai kartu lain yang terdekat dengan posisi pointer.
+      const cards = [...document.querySelectorAll("[data-plan-id]")] as HTMLElement[];
+      const others = cards.filter((c) => c.dataset.planId !== id);
+      if (others.length > 0) {
+        const first = others[0];
+        const last = others[others.length - 1];
+        if (e.clientY < first.getBoundingClientRect().top) {
+          target = { id: first.dataset.planId as string, before: true };
+        } else if (e.clientY > last.getBoundingClientRect().bottom) {
+          target = { id: last.dataset.planId as string, before: false };
+        } else {
+          for (const c of others) {
+            const r = c.getBoundingClientRect();
+            if (e.clientY < r.top + r.height / 2) {
+              target = { id: c.dataset.planId as string, before: true };
+              break;
+            }
+          }
+          if (!target) target = { id: last.dataset.planId as string, before: false };
+        }
+      }
+    }
+    dropTargetRef.current = target;
+    setDropTarget(target);
+  };
+  const handleDragPointerUp = () => {
+    if (dragPlanRef.current) endDrag(true);
+    else cancelHold(); // Lepas sebelum 3 detik — tap biasa, tidak terjadi apa-apa.
+  };
   return (
     <div>
       <p className="plan-list-subhead small">
-        {`${plans.length} rencana aktif • diperbarui ${fmtClock(now)} `}
+        {`${plans.filter(isPlanFetchEnabled).length} rencana aktif • diperbarui ${fmtClock(now)} `}
         {connStatus}
       </p>
       {plans.map((plan) => {
         const confirming = confirmDeleteId === plan.id;
         const menuOpen = cardMenuOpenId === plan.id;
+        // v1.10.12 (issue #49) — switch fetch OFF: kartu tidak memakai
+        // data live sama sekali ("—" semua leg + label "Jeda");
+        // petunjuk koneksi juga tidak tampil (bukan putus).
+        const enabled = isPlanFetchEnabled(plan);
+        const legBuses = enabled ? buses : [];
         // v1.10.10 (issue #45) — petunjuk koneksi sekali per kartu bila
         // ada leg tanpa bus dan MQTT putus (bukan per leg, supaya tidak
         // berulang); subhead di atas sudah menunjukkan "Tidak tersambung".
-        const anyLegEmpty = plan.legs.some(
-          (leg, li) =>
-            nextBusesForLeg(buses, leg, routeDetailsById, legDestinationCode(plan, li)).length === 0,
-        );
+        const anyLegEmpty =
+          enabled &&
+          plan.legs.some(
+            (leg, li) =>
+              nextBusesForLeg(legBuses, leg, routeDetailsById, legDestinationCode(plan, li)).length === 0,
+          );
+        const dragging = dragPlanId === plan.id;
         return (
-          <article
-            key={plan.id}
-            className="plan-card"
-            data-plan-id={plan.id}
-            onClick={() => onOpenDetailPlan(plan.id)}
-          >
-            <div className="plan-card-head">
-              <span className="plan-card-title">{plan.name}</span>
-              <div className="plan-card-menu">
+          <Fragment key={plan.id}>
+            {dropTarget?.id === plan.id && dropTarget.before ? (
+              <div className="plan-drop-line" aria-hidden="true" />
+            ) : null}
+            <article
+              ref={(el) => {
+                if (el) cardElsRef.current.set(plan.id, el);
+                else cardElsRef.current.delete(plan.id);
+              }}
+              className={`plan-card${dragging ? " plan-card-dragging" : ""}`}
+              data-plan-id={plan.id}
+              onClick={() => {
+                if (suppressCardClickRef.current) return;
+                onOpenDetailPlan(plan.id);
+              }}
+            >
+              <div className="plan-card-head">
+                <span className="plan-card-title">{plan.name}</span>
+                <div className="plan-card-head-controls">
+                  <button
+                    type="button"
+                    className="btn plan-drag-handle"
+                    aria-label="Pindah urutan"
+                    aria-grabbed={dragging}
+                    onClick={(e) => e.stopPropagation()}
+                    onContextMenu={(e) => e.preventDefault()}
+                    onPointerDown={(e) => handleDragPointerDown(e, plan.id)}
+                    onPointerMove={handleDragPointerMove}
+                    onPointerUp={handleDragPointerUp}
+                    onPointerCancel={cancelDrag}
+                  >
+                    ≡
+                  </button>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={enabled}
+                    aria-label={`Fetch data ${plan.name}`}
+                    className={`plan-fetch-switch${enabled ? " plan-fetch-switch-on" : ""}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSavePlan({ ...plan, fetchEnabled: !enabled });
+                    }}
+                  >
+                    <span className="plan-fetch-switch-knob" aria-hidden="true" />
+                  </button>
+                  <div className="plan-card-menu">
                 <button
                   type="button"
                   className="btn plan-menu-btn"
@@ -900,6 +1114,7 @@ export function PlanSlide({
                     </div>
                   </>
                 )}
+                </div>
               </div>
             </div>
             <div
@@ -918,18 +1133,19 @@ export function PlanSlide({
                 const destCode = legDestinationCode(plan, li);
                 // v1.10.3 — teruskan destCode: bus penurunan saja
                 // dikecualikan; first adalah bus valid tercepat.
-                const next = nextBusesForLeg(buses, leg, routeDetailsById, destCode);
+                // v1.10.12 — rencana OFF: legBuses kosong (tanpa data live).
+                const next = nextBusesForLeg(legBuses, leg, routeDetailsById, destCode);
                 const first = next[0];
                 const destEta = first ? destEtaOfBus(first.bus, destCode) : null;
-                // v1.10.9 — "Tiba tujuan ~HH:MM" menggantikan
-                // "est. ke X min": jam tiba di tujuan leg (now +
-                // destEta), fallback ke ETA halte naik bila bus tanpa
-                // ETA ke tujuan; tanpa bus -> tanpa jam tiba.
+                // v1.10.9 — jam tiba di tujuan leg (now + destEta),
+                // fallback ke ETA halte naik bila bus tanpa ETA ke
+                // tujuan; tanpa bus -> tanpa jam tiba.
+                // v1.10.12 (issue #49, Opsi B) — label menyebut nama
+                // halte tujuan leg bila bukan tujuan akhir.
                 const arrivalMin = destEta ?? (first ? first.etaMin : null);
-                const arrivalText =
-                  first && arrivalMin !== null
-                    ? `Tiba tujuan ~${arrivalClock(arrivalMin, first.bus, now)}`
-                    : null;
+                const arrivalText = first
+                  ? legArrivalLabel(plan, li, arrivalMin, first.bus, now)
+                  : null;
                 const firstEta = first ? firstEtaText(first.etaMin, first.bus, now) : null;
                 // v1.10.3 (issue #31) — 1 pill rute saja: rute dari
                 // bus pertama (tercepat) leg itu. Pill DINAMIS:
@@ -990,10 +1206,16 @@ export function PlanSlide({
                 );
               })}
             </div>
-            {!connected && anyLegEmpty ? (
+            {!enabled ? (
+              <p className="small plan-paused-hint">Jeda — fetch data dimatikan.</p>
+            ) : !connected && anyLegEmpty ? (
               <p className="small plan-conn-hint">Tidak tersambung — periksa koneksi internet.</p>
             ) : null}
-          </article>
+            </article>
+            {dropTarget?.id === plan.id && !dropTarget.before ? (
+              <div className="plan-drop-line" aria-hidden="true" />
+            ) : null}
+          </Fragment>
         );
       })}
       <div className="btn-row">

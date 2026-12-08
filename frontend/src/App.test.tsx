@@ -341,10 +341,13 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     // dokumen-luas jadi ambigu ("Found multiple elements").
     const rencana = document.querySelector("#rencana") as HTMLElement;
     // Kartu hero: hanya bus tercepat per leg (2 min + 7 min) +
-    // "Tiba tujuan ~HH:MM" fallback ke ETA halte naik (tanpa ETA ke tujuan).
+    // jam tiba per leg. v1.10.12 (issue #49, Opsi B) — leg 1 (bukan
+    // terakhir) menyebut nama halte transfer: "Tiba di Kuningan";
+    // leg terakhir tetap "Tiba tujuan".
     expect(await within(rencana).findByText("2 min", {}, { timeout: 5000 })).toBeInTheDocument();
     expect(within(rencana).getByText("7 min")).toBeInTheDocument();
-    expect(within(rencana).getAllByText(/Tiba tujuan ~\d{2}:\d{2}/)).toHaveLength(2);
+    expect(within(rencana).getAllByText(/Tiba di Kuningan ~\d{2}:\d{2}/)).toHaveLength(1);
+    expect(within(rencana).getAllByText(/Tiba tujuan ~\d{2}:\d{2}/)).toHaveLength(1);
     expect(within(rencana).queryByText(/est\. ke/)).toBeNull();
     expect(within(rencana).queryByText("5 min")).toBeNull();
     expect(within(rencana).queryByText("9 min")).toBeNull();

@@ -49,6 +49,10 @@ export interface TravelPlan {
   name: string;
   legs: PlanLeg[];
   destination: PlanDestination;
+  /** v1.10.12 (issue #49) — fetch data live rencana ini on/off
+      (switch di kartu Home, hemat kuota). Undefined = ON (rencana
+      lama tanpa field tetap mengambil data — fail-open). */
+  fetchEnabled?: boolean;
 }
 
 export const PLANS_KEY = "tjPlans";
@@ -164,6 +168,11 @@ function sanitizePlan(raw: unknown): TravelPlan | null {
       stopName: (d.stopName as string).trim(),
       ...(destIcon !== undefined ? { icon: destIcon } : {}),
     },
+    // v1.10.12 (issue #49) — field fetchEnabled SPARSE: hanya
+    // `false` eksplisit yang disimpan; tanpa field = ON (default
+    // via isPlanFetchEnabled). Supaya round-trip simpan/muat tidak
+    // mengubah bentuk data rencana lama.
+    ...(p.fetchEnabled === false ? { fetchEnabled: false } : {}),
   };
 }
 
@@ -249,4 +258,31 @@ export function allPlanRouteCodes(plans: TravelPlan[]): string[] {
     }
   }
   return out;
+}
+
+/** v1.10.12 (issue #49) — apakah rencana ini mengambil data live
+    (switch fetch di kartu). Undefined (rencana lama) = ON
+    (fail-open — jangan matikan data hanya karena field tidak ada). */
+export function isPlanFetchEnabled(plan: TravelPlan): boolean {
+  return plan.fetchEnabled !== false;
+}
+
+/** Union kode rute rencana yang fetch-nya ON saja (v1.10.12) —
+    topik MQTT mode Rencana; rencana OFF tidak ikut (hemat kuota). */
+export function enabledPlanRouteCodes(plans: TravelPlan[]): string[] {
+  return allPlanRouteCodes(plans.filter(isPlanFetchEnabled));
+}
+
+/** Pindah rencana dalam daftar (v1.10.12, tombol ≡): pindahkan
+    rencana `id` ke indeks `toIndex` (dibatasi 0..n-1); id tidak ada
+    atau indeks sama → salinan baru apa adanya (tanpa mutasi). */
+export function movePlan(plans: TravelPlan[], id: string, toIndex: number): TravelPlan[] {
+  const from = plans.findIndex((p) => p.id === id);
+  if (from === -1) return [...plans];
+  const clamped = Math.max(0, Math.min(toIndex, plans.length - 1));
+  if (clamped === from) return [...plans];
+  const next = [...plans];
+  const [moved] = next.splice(from, 1);
+  next.splice(clamped, 0, moved);
+  return next;
 }

@@ -4,9 +4,12 @@ import {
   allPlanRouteCodes,
   DEFAULT_PLAN_ID,
   DEFAULT_PLANS,
+  enabledPlanRouteCodes,
   findPlan,
+  isPlanFetchEnabled,
   loadActivePlanId,
   loadPlans,
+  movePlan,
   newLegId,
   newPlanId,
   planRouteCodes,
@@ -393,5 +396,72 @@ describe("planRouteCodes", () => {
       destination: { stopCode: "C", stopName: "C" },
     };
     expect(planRouteCodes(p)).toEqual(["6", "6A", "6K"]);
+  });
+});
+
+describe("fetchEnabled + isPlanFetchEnabled + enabledPlanRouteCodes (v1.10.12, issue #49)", () => {
+  const mk = (id: string, routes: string[], fetchEnabled?: boolean): TravelPlan => ({
+    id,
+    name: id,
+    legs: [{ id: `l-${id}`, stopCode: "X", stopName: "X", routes: routes.map((code) => ({ code })) }],
+    destination: { stopCode: "C", stopName: "C" },
+    ...(fetchEnabled === undefined ? {} : { fetchEnabled }),
+  });
+
+  it("rencana lama tanpa field default ON (field tetap absen; isPlanFetchEnabled true)", () => {
+    const [p] = sanitizePlans([{ ...mk("a", ["6"]) }]);
+    // Field tidak ditambahkan saat sanitize (sparse) — default ON
+    // datang dari isPlanFetchEnabled, bukan dari field tersimpan.
+    expect(p.fetchEnabled).toBeUndefined();
+    expect(isPlanFetchEnabled(p)).toBe(true);
+    expect(isPlanFetchEnabled(mk("b", ["6"]))).toBe(true);
+    expect(isPlanFetchEnabled(DEFAULT_PLANS[0])).toBe(true);
+  });
+
+  it("fetchEnabled false eksplisit bertahan (sanitize + isPlanFetchEnabled)", () => {
+    const [p] = sanitizePlans([mk("a", ["6"], false)]);
+    expect(p.fetchEnabled).toBe(false);
+    expect(isPlanFetchEnabled(p)).toBe(false);
+    expect(isPlanFetchEnabled(mk("b", ["6"], true))).toBe(true);
+  });
+
+  it("enabledPlanRouteCodes: hanya rute rencana ON (dedupe, urutan tetap)", () => {
+    const a = mk("a", ["6", "6A"]);
+    const b = mk("b", ["6", "7B"], false);
+    const c = mk("c", ["6K"], true);
+    expect(enabledPlanRouteCodes([a, b, c])).toEqual(["6", "6A", "6K"]);
+    expect(enabledPlanRouteCodes([b])).toEqual([]);
+    expect(enabledPlanRouteCodes([])).toEqual([]);
+  });
+});
+
+describe("movePlan (pindah urutan, v1.10.12, issue #49)", () => {
+  const mk = (id: string): TravelPlan => ({
+    id,
+    name: id,
+    legs: [{ id: `l-${id}`, stopCode: "X", stopName: "X", routes: [{ code: "6" }] }],
+    destination: { stopCode: "C", stopName: "C" },
+  });
+  const plans = [mk("a"), mk("b"), mk("c")];
+  const ids = (ps: TravelPlan[]) => ps.map((p) => p.id);
+
+  it("pindah pertama ke terakhir, terakhir ke pertama, tengah ke atas", () => {
+    expect(ids(movePlan(plans, "a", 2))).toEqual(["b", "c", "a"]);
+    expect(ids(movePlan(plans, "c", 0))).toEqual(["c", "a", "b"]);
+    expect(ids(movePlan(plans, "b", 0))).toEqual(["b", "a", "c"]);
+    expect(ids(movePlan(plans, "b", 2))).toEqual(["a", "c", "b"]);
+  });
+
+  it("indeks di luar batas dijepit (clamp) 0..n-1; indeks sama/id tidak ada = salinan apa adanya", () => {
+    expect(ids(movePlan(plans, "a", 99))).toEqual(["b", "c", "a"]);
+    expect(ids(movePlan(plans, "c", -5))).toEqual(["c", "a", "b"]);
+    expect(ids(movePlan(plans, "a", 0))).toEqual(["a", "b", "c"]);
+    expect(ids(movePlan(plans, "tidak-ada", 0))).toEqual(["a", "b", "c"]);
+  });
+
+  it("tidak memutasi array asal", () => {
+    const out = movePlan(plans, "a", 2);
+    expect(out).not.toBe(plans);
+    expect(ids(plans)).toEqual(["a", "b", "c"]);
   });
 });
