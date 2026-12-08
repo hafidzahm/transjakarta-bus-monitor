@@ -1,10 +1,12 @@
 // Home Rencana + Detail Rencana (v1.10.2, issue #29).
 // Home: daftar kartu hero (v1.10.9, issue #43) — satu kartu per
-// rencana: judul + menu ⋮ (Ubah/Hapus), baris asal → tujuan sekali
-// per kartu, leg pertama hero (ETA besar + "Tiba tujuan ~HH:MM"),
-// leg berikut baris ringkas (pill rute + ETA + jam tiba). Tanpa bus:
-// semua pill rute leg + "—", tanpa jam tiba. Ikon tujuan tampil
-// sekali per kartu (di hero leg pertama). Ketuk kartu -> Detail.
+// rencana: judul + menu ⋮ (Ubah/Hapus), leg pertama hero (ETA besar +
+// "Tiba tujuan ~HH:MM"), leg berikut baris ringkas (pill rute + ETA +
+// jam tiba). Tanpa bus: semua pill rute leg + "—", tanpa jam tiba.
+// Ikon tujuan tampil sekali per kartu (di hero leg pertama). Ketuk
+// kartu -> Detail. v1.10.11 (issue #47, Opsi E) — baris asal → tujuan
+// dan pill peran (PENAIKAN/PENURUNAN) DIHAPUS dari kartu Home;
+// tujuan + info peran hanya tampil di Detail Rencana / Detail Bus.
 // v1.10.10 (issue #45) — subhead + state kosong Rencana jujur soal
 // koneksi: prop `connected` dari App; "Live" hanya bila tersambung,
 // bila putus tampil "Tidak tersambung" + petunjuk periksa koneksi.
@@ -900,14 +902,6 @@ export function PlanSlide({
                 )}
               </div>
             </div>
-            {/* v1.10.9 — baris asal → tujuan sekali per kartu (bukan per leg). */}
-            <div className="plan-card-route">
-              <span className="plan-route-dot" aria-hidden="true" />
-              <span>{plan.legs[0].stopName}</span>
-              <span aria-hidden="true">→</span>
-              <span aria-hidden="true">📍</span>
-              <span>{plan.destination.stopName}</span>
-            </div>
             <div
               className="plan-card-journey"
               role="button"
@@ -967,11 +961,6 @@ export function PlanSlide({
                               {first ? heroEtaText(first.etaMin, first.bus, now) : "—"}
                             </span>
                           </div>
-                          {/* v1.10.5 — pill peran bus tercepat leg ini
-                              (PENAIKAN dan PENURUNAN; keputusan
-                              Abdul 8 Des ~13:16 WIB — pill PENAIKAN
-                              adalah sinyal bus bisa dinaiki). */}
-                          {rolePill(first?.role)}
                           {arrivalText ? <div className="small">{arrivalText}</div> : null}
                         </div>
                         {plan.destination.icon ? (
@@ -995,7 +984,6 @@ export function PlanSlide({
                       >
                         {firstEta ? firstEta.text : "—"}
                       </span>
-                      {rolePill(first?.role)}
                       {arrivalText ? <span className="small">{arrivalText}</span> : null}
                     </div>
                   </div>
