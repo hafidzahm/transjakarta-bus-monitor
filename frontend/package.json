@@ -32,5 +32,5 @@
     "build:singlefile": "VITE_DIRECT_MODE=1 SINGLEFILE=1 vite build --base ./"
   },
   "type": "module",
-  "version": "1.10.7"
+  "version": "1.10.8"
 }
