@@ -48,6 +48,7 @@ function setup(over: Partial<PlanSlideProps> = {}) {
     routesSource: "seed",
     routeDetailsById: {},
     buses: [],
+    connected: true,
     onSelectBus: vi.fn(),
     now: NOW,
     onLookupCode: vi.fn().mockResolvedValue(null),
@@ -775,5 +776,41 @@ describe("PlanSlide — empty state", () => {
     expect(screen.getByText(/Belum ada rencana perjalanan/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Buat rencana" }));
     expect(screen.getByLabelText("Nama rencana:")).toBeTruthy();
+  });
+});
+
+describe("PlanSlide — status koneksi jujur (v1.10.10, issue #45)", () => {
+  it("tersambung: subhead 'Live', tanpa petunjuk koneksi, pesan kosong lama tetap", () => {
+    setup({ connected: true });
+    expect(screen.getByText("Live")).toBeTruthy();
+    expect(screen.queryByText("Tidak tersambung")).toBeNull();
+    expect(screen.queryByText(/periksa koneksi internet/)).toBeNull();
+    // Tanpa bus: ETA "—" per leg tetap seperti semula (hero + baris ringkas).
+    expect(screen.getAllByText("—")).toHaveLength(2);
+  });
+
+  it("tanpa rencana + putus: subhead 'Tidak tersambung', bukan 'Live'", () => {
+    setup({ plans: [], connected: false });
+    expect(screen.getByText("Tidak tersambung")).toBeTruthy();
+    expect(screen.queryByText("Live")).toBeNull();
+  });
+
+  it("putus: subhead 'Tidak tersambung' + petunjuk koneksi sekali per kartu", () => {
+    setup({ connected: false });
+    expect(screen.getByText("Tidak tersambung")).toBeTruthy();
+    expect(screen.queryByText("Live")).toBeNull();
+    expect(screen.getByText("Tidak tersambung — periksa koneksi internet.")).toBeTruthy();
+  });
+
+  it("Detail tanpa bus + putus: pesan menyebut koneksi, bukan 'menunggu pesan pertama'", () => {
+    setup({ detailPlanId: DEFAULT_PLANS[0].id, connected: false });
+    expect(screen.getAllByText(/tidak tersambung, periksa koneksi internet/)).toHaveLength(2);
+    expect(screen.queryByText(/menunggu pesan pertama/)).toBeNull();
+  });
+
+  it("Detail tanpa bus + tersambung: pesan lama 'menunggu pesan pertama' tetap", () => {
+    setup({ detailPlanId: DEFAULT_PLANS[0].id, connected: true });
+    expect(screen.getAllByText(/menunggu pesan pertama/)).toHaveLength(2);
+    expect(screen.queryByText(/tidak tersambung/)).toBeNull();
   });
 });

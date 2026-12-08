@@ -587,6 +587,11 @@ body {
 .plan-list-subhead { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 8px; color: var(--color-neutral-700); }
 .plan-list-live { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: var(--color-live); }
 .plan-live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--color-live); flex-shrink: 0; }
+/* v1.10.10 (issue #45) — status tidak tersambung: kuning, warna yang
+   sama dengan titik koneksi Halte saat putus (var(--color-stale)). */
+.plan-list-live-off { color: var(--color-stale); }
+.plan-live-dot-off { background: var(--color-stale); }
+.plan-conn-hint { color: var(--color-stale); margin: 8px 0 0; }
 .plan-card-route { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; font-weight: 600; }
 .plan-route-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--color-live); flex-shrink: 0; }
 .plan-card-journey { margin-top: 8px; }
