@@ -94,6 +94,22 @@ jobs:
         working-directory: frontend
         run: npm run build:singlefile
 
+      - name: Pulihkan keystore rilis
+        # v1.10.13 (issue #51): satu keystore rilis stabil sebagai
+        # GitHub Secrets — tiap rilis memakai kunci yang sama, supaya
+        # update timpa jalan dan Play Protect tidak muncul tiap install.
+        # JANGAN echo nilai secret (GitHub menutupinya di log; langkah
+        # ini hanya menampilkan ukuran file hasil decode).
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          if [ ! -s "$RUNNER_TEMP/release.keystore" ]; then
+            echo "ERROR: keystore rilis kosong — periksa secret ANDROID_KEYSTORE_BASE64" >&2
+            exit 1
+          fi
+          ls -lh "$RUNNER_TEMP/release.keystore"
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+
       - name: Build APK
         # JANGAN pakai ${{ env.ANDROID_HOME }} di sini: di runner,
         # ANDROID_HOME/ANDROID_SDK_ROOT adalah variabel shell bawaan,
@@ -102,6 +118,13 @@ jobs:
         # sehingga javac gagal "package android does not exist".
         # Tanpa env override, build-apk.sh memakai $ANDROID_SDK_ROOT
         # bawaan runner (/usr/local/lib/android/sdk).
+        # v1.10.13 (issue #51): teruskan keystore rilis ke build-apk.sh
+        # lewat env (path + password + alias dari Secrets).
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/release.keystore
+          ANDROID_KEYSTORE_STOREPASS: ${{ secrets.ANDROID_KEYSTORE_STOREPASS }}
+          ANDROID_KEYSTORE_KEYPASS: ${{ secrets.ANDROID_KEYSTORE_KEYPASS }}
+          ANDROID_KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEYSTORE_ALIAS }}
         run: |
           echo "ANDROID_HOME=$ANDROID_HOME"
           echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
