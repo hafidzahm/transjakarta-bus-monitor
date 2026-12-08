@@ -67,15 +67,17 @@ function openCardMenuAndClick(item: RegExp) {
 }
 
 describe("PlanSlide — kartu ringkas (Home Rencana, v1.10.2)", () => {
-  it("rencana default tampil sebagai kartu hero: judul + sub-header + asal → tujuan + ikon tujuan sekali", () => {
+  it("rencana default tampil sebagai kartu hero: judul + sub-header + ikon tujuan sekali (tanpa baris asal → tujuan, v1.10.11)", () => {
     setup();
     expect(screen.getByText("Kerja — Mampang → Mega Kuningan")).toBeTruthy();
     // v1.10.9 — sub-header jumlah + jam diperbarui + Live.
     expect(screen.getByText(`1 rencana aktif • diperbarui ${fmtClock(NOW)}`)).toBeTruthy();
     expect(screen.getByText("Live")).toBeTruthy();
-    // Baris asal → tujuan sekali per kartu.
-    expect(screen.getByText("Mampang Prapatan")).toBeTruthy();
-    expect(screen.getByText("Mega Kuningan")).toBeTruthy();
+    // v1.10.11 (issue #47, Opsi E) — baris asal → tujuan dihapus dari
+    // kartu; nama halte hanya ada di judul rencana + Detail.
+    expect(document.querySelector(".plan-card-route")).toBeNull();
+    expect(screen.queryByText("Mampang Prapatan")).toBeNull();
+    expect(screen.queryByText("Mega Kuningan")).toBeNull();
     // Tanpa bus live: ETA "—" per leg, tanpa jam tiba, tanpa "est. ke".
     expect(screen.getAllByText("—")).toHaveLength(2);
     expect(screen.queryByText(/est\. ke/)).toBeNull();
@@ -214,13 +216,11 @@ describe("PlanSlide — kartu hero Home (v1.10.9, issue #43)", () => {
     bus({ id: "d", bodyNo: "BMP-4", route: "6K", etaByParent: { H00043P: 7, B02396P: 11 } }),
   ];
 
-  it("kartu hero: asal → tujuan + ETA besar leg pertama + jam tiba tujuan benar (now + destEta)", () => {
+  it("kartu hero: ETA besar leg pertama + jam tiba tujuan benar (now + destEta), tanpa baris asal → tujuan (v1.10.11)", () => {
     setup({ buses: heroBuses });
     const card = document.querySelector(".plan-card") as Element;
-    // Baris asal → tujuan sekali per kartu.
-    const route = card.querySelector(".plan-card-route");
-    expect(route?.textContent).toContain("Mampang Prapatan");
-    expect(route?.textContent).toContain("Mega Kuningan");
+    // v1.10.11 (issue #47, Opsi E) — baris asal → tujuan dihapus dari kartu.
+    expect(card.querySelector(".plan-card-route")).toBeNull();
     // Leg 1 hero: pill bus tercepat (6) + ETA besar 2 min.
     const hero = card.querySelector(".plan-card-hero") as Element;
     expect(hero.querySelector(".plan-card-hero-eta")?.textContent).toBe("2 min");
@@ -287,7 +287,7 @@ describe("PlanSlide — kartu hero Home (v1.10.9, issue #43)", () => {
     expect(screen.queryByText(/est\. ke/)).toBeNull();
   });
 
-  it("pill PENURUNAN tetap tampil di kartu (bus tepi: lanjut ke tujuan lalu berakhir di halte naik)", () => {
+  it("v1.10.11 — pill PENURUNAN tidak lagi tampil di kartu (bus tepi tetap tampil dengan ETA)", () => {
     const dropoff = bus({
       id: "turun",
       bodyNo: "DMR-250228",
@@ -296,9 +296,11 @@ describe("PlanSlide — kartu hero Home (v1.10.9, issue #43)", () => {
       stops: [{ parent_stop_id: "B02396P" }, { parent_stop_id: "H00043P" }],
     });
     setup({ buses: [dropoff] });
-    expect(screen.getByText("PENURUNAN")).toBeTruthy();
+    // Bus tetap tampil (5 min + jam tiba tujuan), tapi tanpa pill peran.
     expect(screen.getByText("5 min")).toBeTruthy();
     expect(screen.getByText(`Tiba tujuan ~${fmtClock(NOW + 11 * 60000)}`)).toBeTruthy();
+    expect(screen.queryByText("PENURUNAN")).toBeNull();
+    expect(screen.queryByText("PENAIKAN")).toBeNull();
   });
 
   it("tanpa rencana: sub-header 'Belum ada rencana • diperbarui HH:MM' + pesan kosong", () => {
@@ -482,14 +484,14 @@ describe("PlanSlide — pill peran (v1.10.5, issue #35)", () => {
       ],
     });
 
-  it("kartu ringkas: bus lanjut tampil sebagai PENAIKAN dengan ETA keberangkatan 11 min (bukan 5)", () => {
+  it("kartu ringkas: bus lanjut tampil dengan ETA keberangkatan 11 min (bukan 5), tanpa pill peran (v1.10.11)", () => {
     setup({ buses: [lanjut236()] });
     // Leg 2 tidak lagi kosong; ETA naik 11 min, bukan kedatangan 5 min.
     expect(screen.getByText("11 min")).toBeTruthy();
     expect(screen.queryByText("5 min")).toBeNull();
     expect(screen.getByText(`Tiba tujuan ~${fmtClock(NOW + 17 * 60000)}`)).toBeTruthy();
-    // Pill peran PENAIKAN tampil di baris leg 2 kartu ringkas.
-    expect(screen.getAllByText("PENAIKAN")).toHaveLength(1);
+    // v1.10.11 (issue #47) — pill peran dihapus dari kartu Home.
+    expect(screen.queryByText("PENAIKAN")).toBeNull();
     expect(screen.queryByText("PENURUNAN")).toBeNull();
   });
 
@@ -812,5 +814,96 @@ describe("PlanSlide — status koneksi jujur (v1.10.10, issue #45)", () => {
     setup({ detailPlanId: DEFAULT_PLANS[0].id, connected: true });
     expect(screen.getAllByText(/menunggu pesan pertama/)).toHaveLength(2);
     expect(screen.queryByText(/tidak tersambung/)).toBeNull();
+  });
+});
+
+describe("PlanSlide — kartu Home tanpa baris tujuan (v1.10.11, issue #47)", () => {
+  // Rencana Gym Abdul (1 leg): Mampang Prapatan → Mampang 10,
+  // rute 7B arah Kampung Rambutan.
+  const GYM_PLAN: TravelPlan = {
+    id: "plan-gym",
+    name: "Gym",
+    legs: [
+      {
+        id: "leg-gym-1",
+        stopCode: "H00123P",
+        stopName: "Mampang Prapatan",
+        routes: [{ code: "7B", direction: "Kampung Rambutan" }],
+      },
+    ],
+    destination: { stopCode: "B06782P", stopName: "Mampang 10" },
+  };
+
+  it("bus PENAIKAN tampil di kartu tanpa pill peran dan tanpa baris asal → tujuan", () => {
+    const lanjut = bus({
+      id: "250236",
+      bodyNo: "DMR-250236",
+      route: "6K",
+      tripHead: "KUNINGAN",
+      etaByParent: { H00043P: 5, B02396P: 17 },
+      stops: [
+        { parent_stop_id: "H00043P", eta: 5 },
+        { parent_stop_id: "H00043P", eta: 11 },
+        { parent_stop_id: "B00163P", eta: 11 },
+        { parent_stop_id: "B02396P", eta: 17 },
+      ],
+    });
+    setup({ buses: [lanjut] });
+    expect(document.querySelector(".plan-card-route")).toBeNull();
+    expect(screen.queryByText("PENAIKAN")).toBeNull();
+    expect(screen.queryByText("PENURUNAN")).toBeNull();
+    // Bus tetap tampil dengan ETA keberangkatan 11 min.
+    expect(screen.getByText("11 min")).toBeTruthy();
+    expect(screen.getByText(`Tiba tujuan ~${fmtClock(NOW + 17 * 60000)}`)).toBeTruthy();
+  });
+
+  it("bus PENURUNAN (kasus tepi) tampil di kartu tanpa pill peran", () => {
+    const dropoff = bus({
+      id: "turun",
+      bodyNo: "DMR-250228",
+      route: "6K",
+      etaByParent: { H00043P: 5, B02396P: 11 },
+      stops: [{ parent_stop_id: "B02396P" }, { parent_stop_id: "H00043P" }],
+    });
+    setup({ buses: [dropoff] });
+    expect(document.querySelector(".plan-card-route")).toBeNull();
+    expect(screen.queryByText("PENURUNAN")).toBeNull();
+    expect(screen.queryByText("PENAIKAN")).toBeNull();
+    expect(screen.getByText("5 min")).toBeTruthy();
+  });
+
+  it("rencana 1 leg (Gym) hanya menampilkan hero — tanpa baris leg kedua dan tanpa baris asal → tujuan", () => {
+    const gymBus = bus({
+      id: "g1",
+      bodyNo: "BMP-7B1",
+      route: "7B",
+      etaByParent: { H00123P: 5, B06782P: 8 },
+    });
+    setup({ plans: [GYM_PLAN], buses: [gymBus] });
+    const card = document.querySelector(".plan-card") as Element;
+    expect(card.querySelector(".plan-card-route")).toBeNull();
+    // Hanya 1 baris leg, dan itu hero (tanpa baris ringkas leg kedua).
+    const lines = card.querySelectorAll(".plan-leg-line");
+    expect(lines).toHaveLength(1);
+    expect(lines[0].classList.contains("plan-card-hero")).toBe(true);
+    expect(lines[0].querySelector(".plan-card-hero-eta")?.textContent).toBe("5 min");
+    expect(lines[0].textContent).toContain(`Tiba tujuan ~${fmtClock(NOW + 8 * 60000)}`);
+    expect(screen.queryByText("PENAIKAN")).toBeNull();
+  });
+
+  it("Detail tetap menampilkan info peran dan tujuan (tidak berubah)", () => {
+    const dropoff = bus({
+      id: "turun",
+      bodyNo: "DMR-250228",
+      route: "6K",
+      etaByParent: { H00043P: 5, B02396P: 11 },
+      stops: [{ parent_stop_id: "B02396P" }, { parent_stop_id: "H00043P" }],
+    });
+    setup({ buses: [dropoff], detailPlanId: DEFAULT_PLANS[0].id });
+    // Node timeline + pill peran di Detail tetap seperti v1.10.10.
+    expect(screen.getByText("Mampang Prapatan")).toBeTruthy();
+    expect(screen.getByText("Kuningan — transfer ke rute 6K")).toBeTruthy();
+    expect(screen.getByText("Mega Kuningan")).toBeTruthy();
+    expect(screen.getByText("PENURUNAN")).toBeTruthy();
   });
 });

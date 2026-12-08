@@ -592,8 +592,6 @@ body {
 .plan-list-live-off { color: var(--color-stale); }
 .plan-live-dot-off { background: var(--color-stale); }
 .plan-conn-hint { color: var(--color-stale); margin: 8px 0 0; }
-.plan-card-route { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; font-weight: 600; }
-.plan-route-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--color-live); flex-shrink: 0; }
 .plan-card-journey { margin-top: 8px; }
 .plan-leg-line { margin-top: 8px; }
 .plan-leg-flow { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
