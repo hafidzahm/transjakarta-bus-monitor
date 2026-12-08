@@ -587,3 +587,67 @@ body {
 .plan-stop-icon { font-size: 1.4rem; line-height: 1; flex-shrink: 0; }
 .plan-stop-icon-empty { font-size: 0.8rem; color: var(--color-neutral-700); }
 .plan-detail h3 { margin: 10px 0 0; }
+
+/* Detail Rencana — layout timeline (v1.10.6, issue #37). Garis vertikal
+   di kiri + titik per halte: hijau halte awal/tujuan, kuning transfer.
+   Hero card bus tercepat per leg + baris ringkas bus berikutnya. */
+.plan-detail-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; min-width: 0; }
+.plan-detail-head h3 { margin: 0; flex: 1; min-width: 0; overflow-wrap: break-word; }
+.plan-detail-menu { position: relative; flex-shrink: 0; }
+.plan-menu-btn { font-size: 1.2rem; line-height: 1; padding: 4px 10px; }
+.plan-menu-scrim { position: fixed; inset: 0; z-index: 40; }
+.plan-menu {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 41;
+  display: flex; flex-direction: column; min-width: 140px;
+  background: var(--color-neutral-100);
+  border: 1px solid var(--color-neutral-200); border-radius: 10px;
+  box-shadow: var(--elevation-1); padding: 4px;
+}
+.plan-menu button {
+  display: flex; align-items: center; gap: 8px;
+  background: none; border: none; text-align: left;
+  padding: 8px 10px; border-radius: 6px; cursor: pointer;
+  color: inherit; font: inherit;
+}
+.plan-menu button:hover { background: var(--color-neutral-200); }
+.plan-timeline { position: relative; margin-top: 12px; }
+.plan-timeline-leg { position: relative; padding-left: 30px; padding-bottom: 16px; }
+.plan-timeline-leg:last-child { padding-bottom: 0; }
+.plan-timeline-leg::before {
+  content: ""; position: absolute; left: 10px; top: 20px; bottom: 0;
+  width: 2px; background: var(--color-neutral-200);
+}
+.plan-timeline-leg:last-child::before { display: none; }
+.plan-timeline-node { display: flex; align-items: center; min-height: 20px; }
+.plan-timeline-dot {
+  position: absolute; left: 4px; top: 3px;
+  width: 14px; height: 14px; border-radius: 50%;
+  background: var(--color-live);
+}
+.plan-timeline-dot-transfer { background: var(--color-warn-text); }
+.plan-timeline-stop { font-weight: 700; }
+.plan-timeline-content { margin-top: 6px; }
+.plan-hero {
+  background: var(--color-neutral-100);
+  border: 1px solid var(--color-neutral-200);
+  border-radius: 12px; padding: 12px 14px; margin-top: 6px;
+}
+.plan-hero-top { display: flex; align-items: center; gap: 8px; }
+.plan-hero-badge {
+  display: inline-block; border-radius: 6px; padding: 1px 7px;
+  font-size: 11px; font-weight: 700; white-space: nowrap;
+  background: var(--color-live); color: var(--color-on-live);
+}
+.plan-hero-live { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
+.plan-hero-eta { font-size: 2.4rem; font-weight: 800; line-height: 1.1; margin-top: 4px; }
+.plan-hero-bus { display: flex; align-items: center; gap: 6px; font-weight: 700; margin-top: 2px; }
+.plan-mini-row {
+  display: flex; gap: 8px; align-items: baseline;
+  padding: 8px 0 0; margin-top: 8px;
+  border-top: 1px solid var(--color-neutral-200);
+}
+.plan-role-dot {
+  width: 10px; height: 10px; border-radius: 50%;
+  background: var(--color-live); flex-shrink: 0; align-self: center;
+}
+.plan-detail-refresh { margin-top: 12px; text-align: center; color: var(--color-neutral-700); }

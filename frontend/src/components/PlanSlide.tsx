@@ -18,7 +18,7 @@
 // untuk pemakaian tunggal di slide Halte/Rute.
 import { useEffect, useRef, useState } from "react";
 import { ROUTE_INFO, type SeedStop } from "../data/seeds";
-import { etaCellForMinutes, terminiForRoute, type BusRecord } from "../lib/bus";
+import { etaCellForMinutes, fmtClock, terminiForRoute, type BusRecord } from "../lib/bus";
 import { goBackEntries, planStateOf, pushPlanHistoryState, replacePlanHistoryState } from "../lib/detailHistory";
 import { destEtaOfBus, legDestinationCode, nextBusesForLeg, type BusRole } from "../lib/planEta";
 import { newLegId, newPlanId, sanitizeIcon, type PlanLeg, type TravelPlan } from "../lib/plans";
@@ -125,6 +125,79 @@ function rolePill(role: BusRole | undefined) {
   );
 }
 
+/** Ikon SVG kecil (inline) untuk Detail Rencana v1.10.6 (issue #37):
+    pensil (Ubah), tempat sampah (Hapus), jam (Realtime), bus (hero). */
+function iconPencil() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+    </svg>
+  );
+}
+function iconTrash() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 6h18" />
+      <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+      <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+    </svg>
+  );
+}
+function iconClock() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 6v6l4 2" />
+    </svg>
+  );
+}
+function iconBus() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M8 6v6" />
+      <path d="M15 6v6" />
+      <path d="M2 12h19.6" />
+      <path d="M18 18h3s.5-1.7.8-2.8c.1-.4.2-.8.2-1.2 0-.4-.1-.8-.2-1.2l-1.4-5C20.1 6.8 19.1 6 18 6H4a2 2 0 0 0-2 2v10h3" />
+      <circle cx="7" cy="18" r="2" />
+      <path d="M9 18h5" />
+      <circle cx="16" cy="18" r="2" />
+    </svg>
+  );
+}
+
+/** Jam tiba dari ETA menit (v1.10.6): jam dari etaCellForMinutes,
+    atau jam sekarang bila ETA "Sekarang"; "—" bila tanpa ETA. */
+function arrivalClock(etaMin: number, bus: BusRecord, now: number): string {
+  const c = etaCellForMinutes(etaMin, bus.tsMs, now);
+  if (c.display === "minutes" || c.display === "clockOnly") return c.clock;
+  if (c.display === "now") return fmtClock(now);
+  return "—";
+}
+
+/** ETA besar hero card (v1.10.6, issue #37): "X min" / "Sekarang" /
+    jam bila ≥30 min — pola yang sama seperti etaCellForMinutes. */
+function heroEtaText(etaMin: number, bus: BusRecord, now: number): string {
+  const c = etaCellForMinutes(etaMin, bus.tsMs, now);
+  if (c.display === "none") return "—";
+  if (c.display === "now") return "Sekarang";
+  if (c.display === "clockOnly") return c.clock;
+  return `${c.etaInt} min`;
+}
+
+/** Jam tiba di tujuan leg (v1.10.6): "tiba di {nama} {HH:MM}" dari
+    now + destEta; "—" bila bus tanpa ETA ke tujuan. Menggantikan
+    "est. ke X min" di Detail Rencana. */
+function destArrivalText(
+  bus: BusRecord,
+  destCode: string,
+  destName: string,
+  now: number,
+): string {
+  const destEta = destEtaOfBus(bus, destCode);
+  if (destEta === null) return `tiba di ${destName} —`;
+  return `tiba di ${destName} ${arrivalClock(destEta, bus, now)}`;
+}
+
 /** ETA bus pertama di kartu ringkas: teks ringkas (tanpa jam) + warna ETA. */
 function firstEtaText(etaMin: number, bus: BusRecord, now: number): { text: string; colorCls?: string } {
   const c = etaCellForMinutes(etaMin, bus.tsMs, now);
@@ -154,6 +227,8 @@ export function PlanSlide({
 }: PlanSlideProps) {
   const [draft, setDraft] = useState<TravelPlan | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  // v1.10.6 (issue #37) — menu titik tiga (⋮) di Detail Rencana.
+  const [detailMenuOpen, setDetailMenuOpen] = useState(false);
   // v1.10.3 (issue #31) — entri history untuk form Edit Rencana
   // (tombol back HP), pola yang sama seperti Detail Bus (v1.9.5):
   // buka form -> pushState { tjPlanEdit: draftId }; popstate -> tutup
@@ -455,10 +530,16 @@ export function PlanSlide({
     );
   }
 
-  // --- Page Detail Rencana ---
+  // --- Page Detail Rencana (v1.10.6, issue #37: layout timeline) ---
   const detailPlan = detailPlanId ? plans.find((p) => p.id === detailPlanId) ?? null : null;
   if (detailPlan) {
     const confirming = confirmDeleteId === detailPlan.id;
+    // Menu titik tiga (⋮): Ubah/Hapus disembunyikan di sini (v1.10.6).
+    // Tutup menu selalu mereset konfirmasi Hapus dua langkah.
+    const closeDetailMenu = () => {
+      setDetailMenuOpen(false);
+      setConfirmDeleteId(null);
+    };
     return (
       <div className="plan-detail">
         <div className="btn-row">
@@ -466,98 +547,202 @@ export function PlanSlide({
             ← Kembali
           </button>
         </div>
-        <h3>{detailPlan.name}</h3>
-        <div className="btn-row">
-          <button
-            type="button"
-            className="btn"
-            onClick={() => {
-              setConfirmDeleteId(null);
-              openDraft(clonePlan(detailPlan));
-            }}
-          >
-            Ubah
-          </button>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => {
-              if (confirming) {
-                onDeletePlan(detailPlan.id);
-                setConfirmDeleteId(null);
-                onCloseDetailPlan();
-              } else {
-                setConfirmDeleteId(detailPlan.id);
-              }
-            }}
-          >
-            {confirming ? "Yakin hapus?" : "Hapus"}
-          </button>
+        <div className="plan-detail-head">
+          <h3>{detailPlan.name}</h3>
+          <div className="plan-detail-menu">
+            <button
+              type="button"
+              className="btn plan-menu-btn"
+              aria-label="Menu rencana"
+              aria-haspopup="menu"
+              aria-expanded={detailMenuOpen}
+              onClick={() => {
+                if (detailMenuOpen) closeDetailMenu();
+                else setDetailMenuOpen(true);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Escape" && detailMenuOpen) {
+                  e.preventDefault();
+                  closeDetailMenu();
+                }
+              }}
+            >
+              ⋮
+            </button>
+            {detailMenuOpen && (
+              <>
+                <div
+                  className="plan-menu-scrim"
+                  aria-hidden="true"
+                  onClick={closeDetailMenu}
+                />
+                <div
+                  className="plan-menu"
+                  role="menu"
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      e.preventDefault();
+                      closeDetailMenu();
+                    }
+                  }}
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      closeDetailMenu();
+                      openDraft(clonePlan(detailPlan));
+                    }}
+                  >
+                    {iconPencil()} Ubah
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      if (confirming) {
+                        onDeletePlan(detailPlan.id);
+                        closeDetailMenu();
+                        onCloseDetailPlan();
+                      } else {
+                        setConfirmDeleteId(detailPlan.id);
+                      }
+                    }}
+                  >
+                    {iconTrash()} {confirming ? "Yakin hapus?" : "Hapus"}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         </div>
 
-        {detailPlan.legs.map((leg, li) => {
-          const destCode = legDestinationCode(detailPlan, li);
-          // v1.10.3 — teruskan destCode: bus penurunan saja dikecualikan
-          // (juga di Detail, bukan hanya kartu ringkas).
-          const next = nextBusesForLeg(buses, leg, routeDetailsById, destCode);
-          return (
-            <div className="plan-leg" key={leg.id}>
-              <div className="plan-leg-head">
-                {li === 0
-                  ? `Mulai di Halte ${leg.stopName}`
-                  : `di Halte ${leg.stopName} transfer ke rute ${leg.routes.map((r) => r.code).join(", ")}`}
-              </div>
-              <div className="plan-leg-routes">
-                {leg.routes.map((r) => (
-                  <span key={r.code} className="plan-leg-route">
-                    {routeBadge(r.code)}
-                    <span className="small">
-                      {r.direction ? `arah ${r.direction}` : "semua arah"}
-                    </span>
+        <div className="plan-timeline">
+          {detailPlan.legs.map((leg, li) => {
+            const destCode = legDestinationCode(detailPlan, li);
+            // Nama tujuan leg: halte naik leg berikut, atau tujuan akhir rencana.
+            const destName =
+              li + 1 < detailPlan.legs.length
+                ? detailPlan.legs[li + 1].stopName
+                : detailPlan.destination.stopName;
+            // v1.10.3 — teruskan destCode: bus penurunan saja dikecualikan
+            // (juga di Detail, bukan hanya kartu ringkas).
+            const next = nextBusesForLeg(buses, leg, routeDetailsById, destCode);
+            const first = next[0];
+            const rest = next.slice(1);
+            return (
+              <div className="plan-timeline-leg" key={leg.id}>
+                <div className="plan-timeline-node">
+                  <span
+                    className={`plan-timeline-dot plan-timeline-dot-${li === 0 ? "start" : "transfer"}`}
+                    aria-hidden="true"
+                  />
+                  <span className="plan-timeline-stop">
+                    {li === 0
+                      ? leg.stopName
+                      : `${leg.stopName} — transfer ke rute ${leg.routes.map((r) => r.code).join(", ")}`}
                   </span>
-                ))}
-              </div>
-              {next.length === 0 ? (
-                <p className="small">
-                  Belum ada bus live {leg.routes.map((r) => r.code).join(", ")} — menunggu
-                  pesan pertama.
-                </p>
-              ) : (
-                next.map(({ bus, etaMin, role }) => {
-                  const destEta = destEtaOfBus(bus, destCode);
-                  return (
-                    <div
-                      className="plan-bus bus-row-clickable"
-                      key={bus.id}
-                      onClick={() => onSelectBus(bus)}
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={(e: React.KeyboardEvent) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          onSelectBus(bus);
-                        }
-                      }}
-                    >
-                      {routeBadge(bus.route)}
-                      <span>{bus.bodyNo || "-"}</span>
-                      {/* v1.10.5 — pill peran; etaMin sudah ETA naik
-                          (keberangkatan) untuk bus PENAIKAN. */}
-                      {rolePill(role)}
-                      {etaNode(etaMin, bus, now)}
-                      <span className="small">
-                        est. ke {destEta !== null ? `${destEta} min` : "—"}
+                </div>
+                <div className="plan-timeline-content">
+                  <div className="plan-leg-routes">
+                    {leg.routes.map((r) => (
+                      <span key={r.code} className="plan-leg-route">
+                        {routeBadge(r.code)}
+                        <span className="small">
+                          {r.direction ? `arah ${r.direction}` : "semua arah"}
+                        </span>
                       </span>
+                    ))}
+                  </div>
+                  {next.length === 0 ? (
+                    <p className="small">
+                      Belum ada bus live {leg.routes.map((r) => r.code).join(", ")} — menunggu
+                      pesan pertama.
+                    </p>
+                  ) : (
+                    <div className="plan-hero">
+                      <div
+                        className="plan-hero-main bus-row-clickable"
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => onSelectBus(first.bus)}
+                        onKeyDown={(e: React.KeyboardEvent) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            onSelectBus(first.bus);
+                          }
+                        }}
+                      >
+                        <div className="plan-hero-top">
+                          <span className="plan-hero-badge">TERCEPAT</span>
+                          <span className="plan-hero-live">{iconClock()} Realtime</span>
+                        </div>
+                        <div className="plan-hero-eta">
+                          {heroEtaText(first.etaMin, first.bus, now)}
+                        </div>
+                        <div className="plan-hero-bus">
+                          {iconBus()} {first.bus.bodyNo || "-"}
+                        </div>
+                        {/* v1.10.5 — pill peran; etaMin sudah ETA naik
+                            (keberangkatan) untuk bus PENAIKAN. Hero hanya
+                            menampilkan pill bila PENURUNAN (peringatan);
+                            PENAIKAN tidak perlu pill (bus tercepat yang
+                            tampil di sini sudah pasti bisa dinaiki). */}
+                        {first.role === "dropoff" && rolePill(first.role)}
+                        <div className="small">
+                          tiba {arrivalClock(first.etaMin, first.bus, now)}
+                        </div>
+                        <div className="small">
+                          {destArrivalText(first.bus, destCode, destName, now)}
+                        </div>
+                      </div>
+                      {rest.map(({ bus, etaMin, role }) => (
+                        <div
+                          className="plan-mini-row bus-row-clickable"
+                          key={bus.id}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => onSelectBus(bus)}
+                          onKeyDown={(e: React.KeyboardEvent) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              onSelectBus(bus);
+                            }
+                          }}
+                        >
+                          {role === "pickup" ? (
+                            <span
+                              className="plan-role-dot"
+                              role="img"
+                              aria-label="PENAIKAN"
+                              title="PENAIKAN"
+                            />
+                          ) : (
+                            rolePill(role)
+                          )}
+                          <span>{bus.bodyNo || "-"}</span>
+                          {etaNode(etaMin, bus, now)}
+                        </div>
+                      ))}
                     </div>
-                  );
-                })
-              )}
+                  )}
+                </div>
+              </div>
+            );
+          })}
+          <div className="plan-timeline-leg">
+            <div className="plan-timeline-node">
+              <span
+                className="plan-timeline-dot plan-timeline-dot-dest"
+                aria-hidden="true"
+              />
+              <span className="plan-timeline-stop">{detailPlan.destination.stopName}</span>
             </div>
-          );
-        })}
+          </div>
+        </div>
 
-        <p className="plan-dest">
-          Turun di {detailPlan.destination.stopName}
+        <p className="plan-detail-refresh small">
+          Memperbarui otomatis • {fmtClock(now)}
         </p>
       </div>
     );

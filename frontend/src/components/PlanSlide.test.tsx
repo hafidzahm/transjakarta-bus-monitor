@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { ROUTE_INFO, SEED_STOPS } from "../data/seeds";
-import type { BusRecord } from "../lib/bus";
+import { fmtClock, type BusRecord } from "../lib/bus";
 import { DEFAULT_PLANS, type TravelPlan } from "../lib/plans";
 import { routesFromSeed } from "../lib/routes";
 import { PlanSlide, type PlanSlideProps } from "./PlanSlide";
@@ -185,24 +185,28 @@ describe("PlanSlide — Detail Rencana (v1.10.2)", () => {
 
   it("detail menampilkan 3 bus per leg + estimasi per bus + nama halte lengkap", () => {
     setup({ buses: detailBuses, detailPlanId: DEFAULT_PLANS[0].id });
-    expect(screen.getByText("Mulai di Halte Mampang Prapatan")).toBeTruthy();
-    expect(screen.getByText("di Halte Kuningan transfer ke rute 6K")).toBeTruthy();
-    expect(screen.getByText("Turun di Mega Kuningan")).toBeTruthy();
-    // 3 bus leg 1 (2/5/9 min) + est. ke Kuningan per bus (12/15/19 min).
-    // Matcher string (bukan regex): "est. ke 12 min" mengandung "2 min"
-    // sehingga regex /2 min/ jadi ambigu (ditemukan 2 elemen).
+    // v1.10.6 (issue #37) — layout timeline: node halte (bukan lagi
+    // "Mulai di Halte …"), hero card bus tercepat + jam tiba tujuan
+    // (bukan lagi "est. ke X min").
+    expect(screen.getByText("Mampang Prapatan")).toBeTruthy();
+    expect(screen.getByText("Kuningan — transfer ke rute 6K")).toBeTruthy();
+    expect(screen.getByText("Mega Kuningan")).toBeTruthy();
+    expect(screen.getAllByText("TERCEPAT")).toHaveLength(2);
+    // 3 bus leg 1 (2/5/9 min); jam tiba di Kuningan hanya di hero
+    // card (bus tercepat, destEta 12 min) — baris ringkas hanya
+    // menampilkan ETA + jam tiba di halte naik (sesuai mockup).
     expect(screen.getByText("2 min")).toBeTruthy();
     expect(screen.getByText("5 min")).toBeTruthy();
     expect(screen.getByText("9 min")).toBeTruthy();
-    expect(screen.getByText("est. ke 12 min")).toBeTruthy();
-    expect(screen.getByText("est. ke 15 min")).toBeTruthy();
-    expect(screen.getByText("est. ke 19 min")).toBeTruthy();
+    expect(screen.getByText(`tiba di Kuningan ${fmtClock(NOW + 12 * 60000)}`)).toBeTruthy();
     expect(screen.queryByText("BMP-5")).toBeNull();
-    // Leg 2: 6K 7 min + est. ke Mega Kuningan 11 min.
+    // Leg 2: 6K 7 min + tiba di Mega Kuningan 11 min.
     expect(screen.getByText("7 min")).toBeTruthy();
-    expect(screen.getByText("est. ke 11 min")).toBeTruthy();
+    expect(screen.getByText(`tiba di Mega Kuningan ${fmtClock(NOW + 11 * 60000)}`)).toBeTruthy();
     expect(screen.getByText("BMP-4")).toBeTruthy();
     expect(screen.getByRole("button", { name: "← Kembali" })).toBeTruthy();
+    expect(screen.queryByText(/est\. ke/)).toBeNull();
+    expect(screen.getByText(`Memperbarui otomatis • ${fmtClock(NOW)}`)).toBeTruthy();
   });
 
   it("klik baris bus di Detail (mouse + Enter/Space) membuka Detail Bus yang benar", () => {
@@ -238,14 +242,18 @@ describe("PlanSlide — Detail Rencana (v1.10.2)", () => {
     expect(props.onCloseDetailPlan).toHaveBeenCalledTimes(1);
   });
 
-  it("'Ubah' di Detail membuka form (tetap di konteks Detail; 'Batal' kembali ke Detail)", () => {
+  it("'Ubah' di Detail ada di menu ⋮; membuka form (tetap di konteks Detail; 'Batal' kembali ke Detail)", () => {
     const { props } = setup({ detailPlanId: DEFAULT_PLANS[0].id });
-    fireEvent.click(screen.getByRole("button", { name: "Ubah" }));
+    // v1.10.6 (issue #37) — Ubah/Hapus disembunyikan di menu titik tiga.
+    expect(screen.queryByRole("button", { name: "Ubah" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Hapus" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Menu rencana" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Ubah/ }));
     expect(screen.getByLabelText("Nama rencana:")).toBeTruthy();
     // Form dibuka tanpa menutup Detail (onCloseDetailPlan tidak dipanggil).
     expect(props.onCloseDetailPlan).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Batal" }));
-    expect(screen.getByText("Mulai di Halte Mampang Prapatan")).toBeTruthy();
+    expect(screen.getByText("Mampang Prapatan")).toBeTruthy();
   });
 });
 
@@ -278,13 +286,16 @@ describe("PlanSlide — pill peran (v1.10.5, issue #35)", () => {
     expect(screen.queryByText("PENURUNAN")).toBeNull();
   });
 
-  it("Detail Rencana: baris bus lanjut menampilkan PENAIKAN + ETA 11 min + nomor bodi", () => {
+  it("Detail Rencana: hero card bus lanjut menampilkan ETA keberangkatan 11 min + jam tiba tujuan (bukan 5)", () => {
+    // v1.10.6 — bus lanjut jadi HERO (satu-satunya bus leg 2); hero
+    // tidak menampilkan pill PENAIKAN (titik hijau hanya di baris
+    // ringkas), tapi ETA keberangkatan 11 min + jam tiba tujuan tetap.
     setup({ buses: [lanjut236()], detailPlanId: DEFAULT_PLANS[0].id });
     expect(screen.getByText("DMR-250236")).toBeTruthy();
     expect(screen.getByText("11 min")).toBeTruthy();
-    expect(screen.getByText("PENAIKAN")).toBeTruthy();
-    expect(screen.getByText("est. ke 17 min")).toBeTruthy();
+    expect(screen.getByText(`tiba di Mega Kuningan ${fmtClock(NOW + 17 * 60000)}`)).toBeTruthy();
     expect(screen.queryByText("5 min")).toBeNull();
+    expect(screen.queryByText("PENAIKAN")).toBeNull();
   });
 
   it("Detail Rencana: pill PENURUNAN tampil bila bus berperang penurunan lolos gerbang tujuan leg", () => {
@@ -306,7 +317,107 @@ describe("PlanSlide — pill peran (v1.10.5, issue #35)", () => {
     expect(screen.getByText("DMR-250228")).toBeTruthy();
     expect(screen.getByText("5 min")).toBeTruthy();
     expect(screen.getByText("PENURUNAN")).toBeTruthy();
-    expect(screen.getByText("est. ke 11 min")).toBeTruthy();
+    expect(screen.getByText(`tiba di Mega Kuningan ${fmtClock(NOW + 11 * 60000)}`)).toBeTruthy();
+  });
+});
+
+describe("PlanSlide — Detail Rencana timeline (v1.10.6, issue #37)", () => {
+  // Dua bus lanjut 6K di leg 2: DMR-250267 (berangkat 9 min, hero)
+  // + DMR-250236 (berangkat 11 min, baris ringkas).
+  const lanjut267 = () =>
+    bus({
+      id: "250267",
+      bodyNo: "DMR-250267",
+      route: "6K",
+      tripHead: "KUNINGAN",
+      etaByParent: { H00043P: 9, B02396P: 13 },
+      stops: [
+        { parent_stop_id: "H00043P", eta: 3 },
+        { parent_stop_id: "H00043P", eta: 9 },
+        { parent_stop_id: "B00163P", eta: 9 },
+        { parent_stop_id: "B02396P", eta: 13 },
+      ],
+    });
+  const lanjut236b = () =>
+    bus({
+      id: "250236",
+      bodyNo: "DMR-250236",
+      route: "6K",
+      tripHead: "KUNINGAN",
+      etaByParent: { H00043P: 5, B02396P: 17 },
+      stops: [
+        { parent_stop_id: "H00043P", eta: 5 },
+        { parent_stop_id: "H00043P", eta: 11 },
+        { parent_stop_id: "B00163P", eta: 11 },
+        { parent_stop_id: "B02396P", eta: 17 },
+      ],
+    });
+
+  it("hero card = bus tercepat + jam tiba; bus ke-2 baris ringkas dengan titik PENAIKAN", () => {
+    setup({ buses: [lanjut267(), lanjut236b()], detailPlanId: DEFAULT_PLANS[0].id });
+    // Timeline: node awal, node transfer, node tujuan.
+    expect(screen.getByText("Mampang Prapatan")).toBeTruthy();
+    expect(screen.getByText("Kuningan — transfer ke rute 6K")).toBeTruthy();
+    expect(screen.getByText("Mega Kuningan")).toBeTruthy();
+    // Leg 1 tanpa bus (state kosong), leg 2 satu hero + satu baris ringkas.
+    expect(screen.getByText(/Belum ada bus live 6, 6A, 6H/)).toBeTruthy();
+    expect(screen.getAllByText("TERCEPAT")).toHaveLength(1);
+    expect(screen.getByText("9 min")).toBeTruthy();
+    expect(screen.getByText("DMR-250267")).toBeTruthy();
+    expect(screen.getByText(`tiba ${fmtClock(NOW + 9 * 60000)}`)).toBeTruthy();
+    expect(screen.getByText(`tiba di Mega Kuningan ${fmtClock(NOW + 13 * 60000)}`)).toBeTruthy();
+    expect(screen.getByText("DMR-250236")).toBeTruthy();
+    expect(screen.getByText("11 min")).toBeTruthy();
+    // Titik hijau PENAIKAN hanya di baris ringkas (hero tidak pakai titik).
+    expect(screen.getAllByLabelText("PENAIKAN")).toHaveLength(1);
+    expect(screen.queryByText(/est\. ke/)).toBeNull();
+  });
+
+  it("klik baris ringkas (mouse + Enter/Space) membuka Detail Bus yang benar", () => {
+    const { props } = setup({
+      buses: [lanjut267(), lanjut236b()],
+      detailPlanId: DEFAULT_PLANS[0].id,
+    });
+    const row = screen.getByRole("button", { name: /DMR-250236/ });
+    const calls = (props.onSelectBus as unknown as { mock: { calls: BusRecord[][] } }).mock
+      .calls;
+    fireEvent.click(row);
+    expect(calls).toHaveLength(1);
+    expect(calls[0][0].bodyNo).toBe("DMR-250236");
+    fireEvent.keyDown(row, { key: "Enter" });
+    expect(calls).toHaveLength(2);
+    fireEvent.keyDown(row, { key: " " });
+    expect(calls).toHaveLength(3);
+  });
+
+  it("menu ⋮: buka/tutup (scrim + Escape); Hapus dua langkah di dalam menu; tutup mereset konfirmasi", () => {
+    const { props } = setup({ detailPlanId: DEFAULT_PLANS[0].id });
+    // Menu tertutup: item Ubah/Hapus tidak ada di DOM.
+    expect(screen.queryByRole("menuitem", { name: /Ubah/ })).toBeNull();
+    // Buka menu, tutup lewat scrim.
+    fireEvent.click(screen.getByRole("button", { name: "Menu rencana" }));
+    expect(screen.getByRole("menuitem", { name: /Ubah/ })).toBeTruthy();
+    fireEvent.click(document.querySelector(".plan-menu-scrim") as Element);
+    expect(screen.queryByRole("menuitem", { name: /Ubah/ })).toBeNull();
+    // Buka menu, tutup lewat Escape.
+    fireEvent.click(screen.getByRole("button", { name: "Menu rencana" }));
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    expect(screen.queryByRole("menuitem", { name: /Ubah/ })).toBeNull();
+    // Hapus dua langkah: klik pertama hanya mengaktifkan konfirmasi.
+    fireEvent.click(screen.getByRole("button", { name: "Menu rencana" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Hapus$/ }));
+    expect(props.onDeletePlan).not.toHaveBeenCalled();
+    expect(screen.getByRole("menuitem", { name: /Yakin hapus\?/ })).toBeTruthy();
+    // Tutup menu tanpa konfirmasi -> status konfirmasi direset.
+    fireEvent.click(document.querySelector(".plan-menu-scrim") as Element);
+    fireEvent.click(screen.getByRole("button", { name: "Menu rencana" }));
+    expect(screen.getByRole("menuitem", { name: /^Hapus$/ })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: /Yakin hapus\?/ })).toBeNull();
+    // Klik Hapus dua kali berturut-turut -> terhapus + kembali ke daftar.
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Hapus$/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Yakin hapus\?/ }));
+    expect(props.onDeletePlan).toHaveBeenCalledTimes(1);
+    expect(props.onCloseDetailPlan).toHaveBeenCalledTimes(1);
   });
 });
 

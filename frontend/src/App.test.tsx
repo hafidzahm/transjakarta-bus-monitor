@@ -353,28 +353,29 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     fireEvent.click(
       within(rencana).getByRole("button", { name: "Detail rencana Kerja — Mampang → Mega Kuningan" }),
     );
-    expect(screen.getByText("Mulai di Halte Mampang Prapatan")).toBeInTheDocument();
-    expect(screen.getByText("di Halte Kuningan transfer ke rute 6K")).toBeInTheDocument();
-    expect(screen.getByText("Turun di Mega Kuningan")).toBeInTheDocument();
+    expect(screen.getByText("Mampang Prapatan")).toBeInTheDocument();
+    expect(screen.getByText("Kuningan — transfer ke rute 6K")).toBeInTheDocument();
+    expect(screen.getByText("Mega Kuningan")).toBeInTheDocument();
     expect(document.querySelector("#bus-table")).toBeNull();
     expect(document.querySelectorAll(".search-carousel-dot")).toHaveLength(4);
     expect(screen.getByRole("button", { name: "Kartu Rencana" })).toBeDisabled();
-    // Detail: 3 bus per leg (2/5/9 min) + est. ke per bus ("—" di
-    // sini karena pesan tes tanpa ETA ke halte tujuan leg).
+    // Detail: 3 bus per leg (2/5/9 min) + jam tiba tujuan di hero card
+    // ("tiba di … —" di sini karena pesan tes tanpa ETA ke halte tujuan leg).
     expect(within(rencana).getByText("5 min")).toBeInTheDocument();
     expect(within(rencana).getByText("9 min")).toBeInTheDocument();
     expect(within(rencana).getByText("BMP-61")).toBeInTheDocument();
     expect(within(rencana).getByText("BMP-62")).toBeInTheDocument();
     expect(within(rencana).getByText("BMP-63")).toBeInTheDocument();
     expect(within(rencana).queryByText("BMP-64")).toBeNull();
-    expect(within(rencana).getAllByText("est. ke —").length).toBeGreaterThan(0);
+    expect(within(rencana).getByText("tiba di Kuningan —")).toBeInTheDocument();
+    expect(within(rencana).getByText("tiba di Mega Kuningan —")).toBeInTheDocument();
     // Klik baris bus di Detail -> page Detail Bus.
     fireEvent.click(within(rencana).getByRole("button", { name: /BMP-62/ }));
     expect(document.querySelector("#rencana")).toBeNull();
     expect(screen.getByText("BMP-62")).toBeInTheDocument();
     // Kembali dari Detail Bus -> kembali ke Detail Rencana.
     fireEvent.click(screen.getByRole("button", { name: "Kembali" }));
-    expect(screen.getByText("Mulai di Halte Mampang Prapatan")).toBeInTheDocument();
+    expect(screen.getByText("Mampang Prapatan")).toBeInTheDocument();
     // Kembali dari Detail Rencana -> Home Rencana (kartu); tetap di
     // slide Rencana, jadi daftar bus masih tersembunyi; carousel aktif
     // lagi (titik bisa diklik) — geser ke Halte memunculkan daftar bus.
@@ -397,10 +398,10 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     // (Judul rencana ada di Detail juga sebagai h3, jadi tunggu teks
     // khas Detail yang hilang, bukan judul yang muncul.)
     fireEvent.click(screen.getByRole("button", { name: "Detail rencana Kerja — Mampang → Mega Kuningan" }));
-    expect(screen.getByText("Mulai di Halte Mampang Prapatan")).toBeInTheDocument();
+    expect(screen.getByText("Kuningan — transfer ke rute 6K")).toBeInTheDocument();
     window.history.back();
     await vi.waitFor(() => {
-      expect(screen.queryByText("Mulai di Halte Mampang Prapatan")).toBeNull();
+      expect(screen.queryByText("Kuningan — transfer ke rute 6K")).toBeNull();
     });
     expect(screen.getByText("Kerja — Mampang → Mega Kuningan")).toBeInTheDocument();
     // Buka form Edit dari daftar -> back HP -> kembali ke daftar (form tertutup).
@@ -411,20 +412,22 @@ describe("App smoke (mqtt + BE di-mock)", () => {
       expect(screen.queryByLabelText("Nama rencana:")).toBeNull();
     });
     expect(screen.getByText("Kerja — Mampang → Mega Kuningan")).toBeInTheDocument();
-    // Buka Detail -> Ubah (Edit dari Detail) -> back -> kembali ke
-    // Detail; back lagi -> kembali ke daftar. Urutan: Edit -> Detail -> daftar.
+    // Buka Detail -> Ubah (Edit dari Detail, lewat menu ⋮) -> back ->
+    // kembali ke Detail; back lagi -> kembali ke daftar.
+    // Urutan: Edit -> Detail -> daftar.
     fireEvent.click(screen.getByRole("button", { name: "Detail rencana Kerja — Mampang → Mega Kuningan" }));
-    expect(screen.getByText("Mulai di Halte Mampang Prapatan")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Ubah" }));
+    expect(screen.getByText("Kuningan — transfer ke rute 6K")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Menu rencana" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Ubah/ }));
     expect(screen.getByLabelText("Nama rencana:")).toBeInTheDocument();
     window.history.back();
     await vi.waitFor(() => {
       expect(screen.queryByLabelText("Nama rencana:")).toBeNull();
     });
-    expect(screen.getByText("Mulai di Halte Mampang Prapatan")).toBeInTheDocument();
+    expect(screen.getByText("Kuningan — transfer ke rute 6K")).toBeInTheDocument();
     window.history.back();
     await vi.waitFor(() => {
-      expect(screen.queryByText("Mulai di Halte Mampang Prapatan")).toBeNull();
+      expect(screen.queryByText("Kuningan — transfer ke rute 6K")).toBeNull();
     });
     expect(screen.getByText("Kerja — Mampang → Mega Kuningan")).toBeInTheDocument();
     unmount();
