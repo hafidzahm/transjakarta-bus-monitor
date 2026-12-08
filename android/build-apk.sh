@@ -2,9 +2,13 @@
 # Build APK Live Bus TJ tanpa Gradle — hanya aapt2/d8/zipalign/apksigner
 # dari Android SDK + javac/keytool dari JDK. Sengaja tanpa Gradle karena
 # Gradle butuh unduhan plugin/Maven yang tidak bisa diandalkan di VM ini.
-# Output: android/live-bus-tj-v<versionName>.apk (debug-signed, bisa
-# diinstall langsung; instalasi dari sumber tak dikenal harus diizinkan
-# di HP, karena APK ini bukan dari Play Store dan bukan aplikasi resmi TJ).
+# Output: android/live-bus-tj-v<versionName>.apk (bisa diinstall langsung;
+# instalasi dari sumber tak dikenal harus diizinkan di HP, karena APK ini
+# bukan dari Play Store dan bukan aplikasi resmi TJ).
+# Penandatanganan (v1.10.13, issue #51): bila env ANDROID_KEYSTORE_PATH
+# diset (CI: keystore rilis stabil dari GitHub Secrets) → APK
+# ditandatangani kunci rilis yang sama tiap rilis; bila tidak diset →
+# fallback debug keystore (build lokal tidak berubah).
 # Nama file diambil otomatis dari android:versionName di AndroidManifest,
 # jadi naik versi cukup ubah versionName (+ frontend/package.json).
 set -euo pipefail
@@ -80,8 +84,30 @@ javac -encoding UTF-8 -source 8 -target 8 -cp "$SDK/platforms/android-34/android
 # 5. Tambahkan classes.dex, align, tanda tangani, verifikasi.
 ( cd "$WORK" && zip -q unsigned.apk classes.dex )
 "$BT/zipalign" -f 4 "$WORK/unsigned.apk" "$WORK/aligned.apk"
-"$BT/apksigner" sign --ks "$KEYSTORE" --ks-pass pass:android --key-pass pass:android \
-  --ks-key-alias androiddebugkey --out "$OUT" "$WORK/aligned.apk"
+# Penandatanganan (v1.10.13, issue #51): bila ANDROID_KEYSTORE_PATH
+# diset → pakai keystore rilis stabil itu (CI mengembalikannya dari
+# GitHub Secrets; semua env wajib ada — bila ada yang kurang, gagal
+# dengan jelas, jangan diam-diam fallback ke debug: APK rilis harus
+# memakai kunci yang sama supaya update timpa jalan dan Play Protect
+# mengenalinya). Bila tidak diset → debug keystore seperti sebelumnya.
+if [ -n "${ANDROID_KEYSTORE_PATH:-}" ]; then
+  : "${ANDROID_KEYSTORE_STOREPASS:?ANDROID_KEYSTORE_STOREPASS tidak diset}"
+  : "${ANDROID_KEYSTORE_KEYPASS:?ANDROID_KEYSTORE_KEYPASS tidak diset}"
+  : "${ANDROID_KEYSTORE_ALIAS:?ANDROID_KEYSTORE_ALIAS tidak diset}"
+  if [ ! -f "$ANDROID_KEYSTORE_PATH" ]; then
+    echo "ERROR: ANDROID_KEYSTORE_PATH=$ANDROID_KEYSTORE_PATH tidak ada" >&2
+    exit 1
+  fi
+  echo "Menandatangani dengan keystore rilis: $ANDROID_KEYSTORE_PATH (alias $ANDROID_KEYSTORE_ALIAS)"
+  "$BT/apksigner" sign --ks "$ANDROID_KEYSTORE_PATH" \
+    --ks-pass "env:ANDROID_KEYSTORE_STOREPASS" \
+    --key-pass "env:ANDROID_KEYSTORE_KEYPASS" \
+    --ks-key-alias "$ANDROID_KEYSTORE_ALIAS" \
+    --out "$OUT" "$WORK/aligned.apk"
+else
+  "$BT/apksigner" sign --ks "$KEYSTORE" --ks-pass pass:android --key-pass pass:android \
+    --ks-key-alias androiddebugkey --out "$OUT" "$WORK/aligned.apk"
+fi
 "$BT/apksigner" verify --verbose "$OUT"
 "$BT/aapt2" dump badging "$OUT" | head -20
 ls -lh "$OUT"
