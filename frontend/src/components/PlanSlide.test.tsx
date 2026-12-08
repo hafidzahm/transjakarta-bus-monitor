@@ -59,16 +59,34 @@ function setup(over: Partial<PlanSlideProps> = {}) {
   return { ...utils, props };
 }
 
+/** v1.10.9 — Ubah/Hapus kartu Home ada di balik menu ⋮: buka menu lalu ketuk item-nya. */
+function openCardMenuAndClick(item: RegExp) {
+  fireEvent.click(screen.getByRole("button", { name: "Menu rencana" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: item }));
+}
+
 describe("PlanSlide — kartu ringkas (Home Rencana, v1.10.2)", () => {
-  it("rencana default tampil sebagai kartu: judul + pill rute + emoji tujuan/transfer", () => {
+  it("rencana default tampil sebagai kartu hero: judul + sub-header + asal → tujuan + ikon tujuan sekali", () => {
     setup();
     expect(screen.getByText("Kerja — Mampang → Mega Kuningan")).toBeTruthy();
-    // Tanpa bus live: est. ke "-" dan ETA pertama "-".
-    expect(screen.getAllByText("est. ke —")).toHaveLength(2);
+    // v1.10.9 — sub-header jumlah + jam diperbarui + Live.
+    expect(screen.getByText(`1 rencana aktif • diperbarui ${fmtClock(NOW)}`)).toBeTruthy();
+    expect(screen.getByText("Live")).toBeTruthy();
+    // Baris asal → tujuan sekali per kartu.
+    expect(screen.getByText("Mampang Prapatan")).toBeTruthy();
+    expect(screen.getByText("Mega Kuningan")).toBeTruthy();
+    // Tanpa bus live: ETA "—" per leg, tanpa jam tiba, tanpa "est. ke".
     expect(screen.getAllByText("—")).toHaveLength(2);
-    // Emoji kustom: 🟡 (transfer Kuningan) + 💼 (tujuan Mega Kuningan).
-    expect(screen.getByText("🟡")).toBeTruthy();
-    expect(screen.getByText("💼")).toBeTruthy();
+    expect(screen.queryByText(/est\. ke/)).toBeNull();
+    expect(screen.queryByText(/Tiba tujuan/)).toBeNull();
+    // Ikon tujuan 💼 tampil SEKALI per kartu (di hero leg pertama);
+    // ikon transfer per leg (🟡) tidak lagi ditampilkan di kartu.
+    expect(screen.getAllByText("💼")).toHaveLength(1);
+    expect(screen.queryByText("🟡")).toBeNull();
+    // Ubah/Hapus TIDAK terlihat langsung — ada di balik menu ⋮.
+    expect(screen.queryByRole("button", { name: "Ubah" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Hapus" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Menu rencana" })).toBeTruthy();
     // Kartu ringkas TIDAK menampilkan nama halte / judul leg / "Turun di".
     expect(screen.queryByText("Mulai di Halte Mampang Prapatan")).toBeNull();
     expect(screen.queryByText("Turun di Mega Kuningan")).toBeNull();
@@ -76,7 +94,7 @@ describe("PlanSlide — kartu ringkas (Home Rencana, v1.10.2)", () => {
     expect(screen.getByRole("button", { name: "Tambah rencana" })).toBeTruthy();
   });
 
-  it("tiap leg hanya menampilkan 1 bus (tercepat) + est. ke halte tujuan leg itu", () => {
+  it("tiap leg hanya menampilkan 1 bus (tercepat) + jam tiba tujuan leg itu", () => {
     const buses = [
       bus({ id: "a", bodyNo: "BMP-1", etaByParent: { H00123P: 9, H00043P: 19 } }),
       bus({ id: "b", bodyNo: "BMP-2", etaByParent: { H00123P: 2, H00043P: 12 } }),
@@ -86,14 +104,21 @@ describe("PlanSlide — kartu ringkas (Home Rencana, v1.10.2)", () => {
     ];
     setup({ buses });
     // Kartu: hanya bus tercepat per leg (2 min + 7 min); bus ke-2/3/4 tidak tampil.
-    // Matcher string (bukan regex): "est. ke 12 min" mengandung "2 min".
     expect(screen.getByText("2 min")).toBeTruthy();
     expect(screen.getByText("7 min")).toBeTruthy();
     expect(screen.queryByText("5 min")).toBeNull();
     expect(screen.queryByText("9 min")).toBeNull();
-    // Est. ke per leg (tidak ditotal): leg 1 ke Kuningan 12 min, leg 2 ke Mega Kuningan 11 min.
-    expect(screen.getByText("est. ke 12 min")).toBeTruthy();
-    expect(screen.getByText("est. ke 11 min")).toBeTruthy();
+    // Jam tiba tujuan per leg (tidak ditotal): leg 1 ke Kuningan 12 min,
+    // leg 2 ke Mega Kuningan 11 min — v1.10.9 menggantikan "est. ke X min".
+    expect(screen.getByText(`Tiba tujuan ~${fmtClock(NOW + 12 * 60000)}`)).toBeTruthy();
+    expect(screen.getByText(`Tiba tujuan ~${fmtClock(NOW + 11 * 60000)}`)).toBeTruthy();
+    expect(screen.queryByText(/est\. ke/)).toBeNull();
+    // Leg 1 = hero (ETA besar), leg 2 = baris ringkas.
+    const lines = document.querySelectorAll(".plan-card .plan-leg-line");
+    expect(lines).toHaveLength(2);
+    expect(lines[0].classList.contains("plan-card-hero")).toBe(true);
+    expect(lines[1].classList.contains("plan-card-hero")).toBe(false);
+    expect(lines[0].querySelector(".plan-card-hero-eta")?.textContent).toBe("2 min");
     // Nomor bus tidak tampil di kartu ringkas (hanya di Detail).
     expect(screen.queryByText("BMP-2")).toBeNull();
     expect(screen.queryByText("BMP-4")).toBeNull();
@@ -132,16 +157,19 @@ describe("PlanSlide — kartu ringkas (Home Rencana, v1.10.2)", () => {
     const pillTexts = [...journey.querySelectorAll(".route-badge")].map((b) => b.textContent);
     // Leg 1: 6/6A/6H semua tampil; leg 2: 6K.
     expect(pillTexts).toEqual(["6", "6A", "6H", "6K"]);
-    expect(screen.getAllByText("est. ke —")).toHaveLength(2);
+    // v1.10.9 — tanpa bus: ETA "—" per leg, tanpa jam tiba, tanpa "est. ke".
+    expect(screen.getAllByText("—")).toHaveLength(2);
+    expect(screen.queryByText(/Tiba tujuan/)).toBeNull();
+    expect(screen.queryByText(/est\. ke/)).toBeNull();
   });
 
-  it("est. ke memakai fallback ETA halte naik bila bus tanpa ETA ke tujuan", () => {
+  it("jam tiba memakai fallback ETA halte naik bila bus tanpa ETA ke tujuan", () => {
     const buses = [bus({ id: "b", bodyNo: "BMP-2", etaByParent: { H00123P: 2 } })];
     setup({ buses });
     // Leg 1: bus tanpa ETA ke Kuningan -> fallback ke ETA halte naik (2 min).
-    expect(screen.getByText("est. ke 2 min")).toBeTruthy();
-    // Leg 2: tanpa bus -> "est. ke —".
-    expect(screen.getByText("est. ke —")).toBeTruthy();
+    expect(screen.getByText(`Tiba tujuan ~${fmtClock(NOW + 2 * 60000)}`)).toBeTruthy();
+    // Leg 2: tanpa bus -> tanpa jam tiba.
+    expect(screen.getAllByText(/Tiba tujuan/)).toHaveLength(1);
   });
 
   it("ketuk kartu (klik + Enter/Space) membuka Detail Rencana", () => {
@@ -155,22 +183,128 @@ describe("PlanSlide — kartu ringkas (Home Rencana, v1.10.2)", () => {
     expect(props.onOpenDetailPlan).toHaveBeenCalledTimes(3);
   });
 
-  it("dua rencana tampil sebagai dua kartu; tiap kartu ada Ubah/Hapus sendiri", () => {
+  it("dua rencana tampil sebagai dua kartu; tiap kartu ada menu ⋮ sendiri (Ubah/Hapus di balik menu)", () => {
     setup({ plans: [...DEFAULT_PLANS, SECOND_PLAN] });
     expect(document.querySelectorAll(".plan-card")).toHaveLength(2);
     expect(screen.getByText("Kerja — Mampang → Mega Kuningan")).toBeTruthy();
     expect(screen.getByText("Pulang")).toBeTruthy();
-    expect(screen.getAllByRole("button", { name: "Ubah" })).toHaveLength(2);
-    expect(screen.getAllByRole("button", { name: "Hapus" })).toHaveLength(2);
+    // v1.10.9 — sub-header menghitung kedua rencana.
+    expect(screen.getByText(`2 rencana aktif • diperbarui ${fmtClock(NOW)}`)).toBeTruthy();
+    // v1.10.9 — Ubah/Hapus tidak terlihat langsung; tiap kartu punya ⋮ sendiri.
+    expect(screen.getAllByRole("button", { name: "Menu rencana" })).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: "Ubah" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Hapus" })).toBeNull();
     expect(screen.queryByLabelText("Rencana aktif")).toBeNull();
   });
 
-  it("hapus dua langkah per kartu: klik pertama mengaktifkan konfirmasi, kedua menghapus", () => {
+  it("hapus dua langkah per kartu lewat menu ⋮: klik pertama mengaktifkan konfirmasi, kedua menghapus", () => {
     const { props } = setup();
-    fireEvent.click(screen.getByRole("button", { name: "Hapus" }));
+    fireEvent.click(screen.getByRole("button", { name: "Menu rencana" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Hapus" }));
     expect(props.onDeletePlan).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Yakin hapus?" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Yakin hapus?" }));
     expect(props.onDeletePlan).toHaveBeenCalledWith(DEFAULT_PLANS[0].id);
+  });
+});
+
+describe("PlanSlide — kartu hero Home (v1.10.9, issue #43)", () => {
+  const heroBuses = [
+    bus({ id: "b", bodyNo: "BMP-2", etaByParent: { H00123P: 2, H00043P: 12 } }),
+    bus({ id: "d", bodyNo: "BMP-4", route: "6K", etaByParent: { H00043P: 7, B02396P: 11 } }),
+  ];
+
+  it("kartu hero: asal → tujuan + ETA besar leg pertama + jam tiba tujuan benar (now + destEta)", () => {
+    setup({ buses: heroBuses });
+    const card = document.querySelector(".plan-card") as Element;
+    // Baris asal → tujuan sekali per kartu.
+    const route = card.querySelector(".plan-card-route");
+    expect(route?.textContent).toContain("Mampang Prapatan");
+    expect(route?.textContent).toContain("Mega Kuningan");
+    // Leg 1 hero: pill bus tercepat (6) + ETA besar 2 min.
+    const hero = card.querySelector(".plan-card-hero") as Element;
+    expect(hero.querySelector(".plan-card-hero-eta")?.textContent).toBe("2 min");
+    expect(hero.querySelector(".route-badge")?.textContent).toBe("6");
+    // Jam tiba tujuan leg 1 = now + destEta (12 min ke Kuningan).
+    expect(hero.textContent).toContain(`Tiba tujuan ~${fmtClock(NOW + 12 * 60000)}`);
+    // Leg 2 baris ringkas: pill 6K + ETA 7 min + jam tiba (11 min ke Mega Kuningan).
+    const lines = card.querySelectorAll(".plan-leg-line");
+    expect(lines).toHaveLength(2);
+    expect(lines[1].classList.contains("plan-card-hero")).toBe(false);
+    expect(lines[1].textContent).toContain("6K");
+    expect(lines[1].textContent).toContain("7 min");
+    expect(lines[1].textContent).toContain(`Tiba tujuan ~${fmtClock(NOW + 11 * 60000)}`);
+    // Ikon tujuan sekali per kartu.
+    expect(card.querySelectorAll(".plan-card-dest-icon")).toHaveLength(1);
+  });
+
+  it("menu ⋮ kartu: buka/tutup (scrim + Escape); Hapus dua langkah di dalam menu; tutup mereset konfirmasi", () => {
+    const { props } = setup();
+    // Menu tertutup: item Ubah/Hapus tidak ada di DOM.
+    expect(screen.queryByRole("menuitem", { name: /Ubah/ })).toBeNull();
+    // Buka menu: klik ⋮ tidak membuka Detail.
+    fireEvent.click(screen.getByRole("button", { name: "Menu rencana" }));
+    expect(props.onOpenDetailPlan).not.toHaveBeenCalled();
+    expect(screen.getByRole("menuitem", { name: /Ubah/ })).toBeTruthy();
+    // Tutup lewat scrim (juga tidak membuka Detail).
+    fireEvent.click(document.querySelector(".plan-menu-scrim") as Element);
+    expect(screen.queryByRole("menuitem", { name: /Ubah/ })).toBeNull();
+    expect(props.onOpenDetailPlan).not.toHaveBeenCalled();
+    // Buka menu, tutup lewat Escape di tombol ⋮.
+    fireEvent.click(screen.getByRole("button", { name: "Menu rencana" }));
+    fireEvent.keyDown(screen.getByRole("button", { name: "Menu rencana" }), { key: "Escape" });
+    expect(screen.queryByRole("menuitem", { name: /Ubah/ })).toBeNull();
+    // Hapus dua langkah: klik pertama hanya mengaktifkan konfirmasi.
+    fireEvent.click(screen.getByRole("button", { name: "Menu rencana" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Hapus$/ }));
+    expect(props.onDeletePlan).not.toHaveBeenCalled();
+    expect(screen.getByRole("menuitem", { name: /Yakin hapus\?/ })).toBeTruthy();
+    // Tutup menu tanpa konfirmasi -> status konfirmasi direset.
+    fireEvent.click(document.querySelector(".plan-menu-scrim") as Element);
+    fireEvent.click(screen.getByRole("button", { name: "Menu rencana" }));
+    expect(screen.getByRole("menuitem", { name: /^Hapus$/ })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: /Yakin hapus\?/ })).toBeNull();
+    // Klik Hapus dua kali berturut-turut -> terhapus (tetap di daftar, bukan Detail).
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Hapus$/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Yakin hapus\?/ }));
+    expect(props.onDeletePlan).toHaveBeenCalledTimes(1);
+    expect(props.onOpenDetailPlan).not.toHaveBeenCalled();
+  });
+
+  it("hanya satu menu ⋮ terbuka dalam satu waktu (dua kartu)", () => {
+    setup({ plans: [...DEFAULT_PLANS, SECOND_PLAN] });
+    const menus = screen.getAllByRole("button", { name: "Menu rencana" });
+    fireEvent.click(menus[0]);
+    expect(document.querySelectorAll(".plan-menu")).toHaveLength(1);
+    fireEvent.click(menus[1]);
+    // Menu kartu pertama tertutup, menu kartu kedua terbuka (satu menu di DOM).
+    expect(document.querySelectorAll(".plan-menu")).toHaveLength(1);
+    expect(screen.getByRole("menuitem", { name: /Ubah/ })).toBeTruthy();
+  });
+
+  it("'est. ke' tidak muncul di render Home walau bus punya ETA ke tujuan", () => {
+    setup({ buses: heroBuses });
+    expect(screen.queryByText(/est\. ke/)).toBeNull();
+  });
+
+  it("pill PENURUNAN tetap tampil di kartu (bus tepi: lanjut ke tujuan lalu berakhir di halte naik)", () => {
+    const dropoff = bus({
+      id: "turun",
+      bodyNo: "DMR-250228",
+      route: "6K",
+      etaByParent: { H00043P: 5, B02396P: 11 },
+      stops: [{ parent_stop_id: "B02396P" }, { parent_stop_id: "H00043P" }],
+    });
+    setup({ buses: [dropoff] });
+    expect(screen.getByText("PENURUNAN")).toBeTruthy();
+    expect(screen.getByText("5 min")).toBeTruthy();
+    expect(screen.getByText(`Tiba tujuan ~${fmtClock(NOW + 11 * 60000)}`)).toBeTruthy();
+  });
+
+  it("tanpa rencana: sub-header 'Belum ada rencana • diperbarui HH:MM' + pesan kosong", () => {
+    setup({ plans: [] });
+    expect(screen.getByText(`Belum ada rencana • diperbarui ${fmtClock(NOW)}`)).toBeTruthy();
+    expect(screen.getByText(/Belum ada rencana perjalanan/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Buat rencana" })).toBeTruthy();
   });
 });
 
@@ -352,7 +486,7 @@ describe("PlanSlide — pill peran (v1.10.5, issue #35)", () => {
     // Leg 2 tidak lagi kosong; ETA naik 11 min, bukan kedatangan 5 min.
     expect(screen.getByText("11 min")).toBeTruthy();
     expect(screen.queryByText("5 min")).toBeNull();
-    expect(screen.getByText("est. ke 17 min")).toBeTruthy();
+    expect(screen.getByText(`Tiba tujuan ~${fmtClock(NOW + 17 * 60000)}`)).toBeTruthy();
     // Pill peran PENAIKAN tampil di baris leg 2 kartu ringkas.
     expect(screen.getAllByText("PENAIKAN")).toHaveLength(1);
     expect(screen.queryByText("PENURUNAN")).toBeNull();
@@ -496,7 +630,7 @@ describe("PlanSlide — Detail Rencana timeline (v1.10.6, issue #37)", () => {
 describe("PlanSlide — mode ubah (form)", () => {
   it("'Ubah' membuka form; ubah nama + simpan memanggil onSavePlan", () => {
     const { props } = setup();
-    fireEvent.click(screen.getByRole("button", { name: "Ubah" }));
+    openCardMenuAndClick(/Ubah/);
     const nameInput = screen.getByLabelText("Nama rencana:") as HTMLInputElement;
     expect(nameInput.value).toBe("Kerja — Mampang → Mega Kuningan");
     fireEvent.change(nameInput, { target: { value: "Kerja pagi" } });
@@ -511,7 +645,7 @@ describe("PlanSlide — mode ubah (form)", () => {
 
   it("'Batal' menutup form tanpa menyimpan", () => {
     const { props } = setup();
-    fireEvent.click(screen.getByRole("button", { name: "Ubah" }));
+    openCardMenuAndClick(/Ubah/);
     const nameInput = screen.getByLabelText("Nama rencana:") as HTMLInputElement;
     fireEvent.change(nameInput, { target: { value: "Diubah tapi batal" } });
     fireEvent.click(screen.getByRole("button", { name: "Batal" }));
@@ -531,7 +665,7 @@ describe("PlanSlide — mode ubah (form)", () => {
 
   it("v1.10.2 (Bug A) — input form menampilkan stop lengkap TANPA '(tanpa koordinat)' yang salah", () => {
     setup();
-    fireEvent.click(screen.getByRole("button", { name: "Ubah" }));
+    openCardMenuAndClick(/Ubah/);
     // Dulu: refStop diteruskan hanya {code, name} (tanpa lat) sehingga
     // refDisplay menambahkan "(tanpa koordinat)" padahal seed punya koordinat.
     // Tiga RefSearch di form semuanya berlabel "Halte" — pakai id.
@@ -546,7 +680,7 @@ describe("PlanSlide — mode ubah (form)", () => {
 
   it("id field form unik (idPrefix): tidak ada id 'refSearch'/'routeSearch' ganda", () => {
     const { container } = setup();
-    fireEvent.click(screen.getByRole("button", { name: "Ubah" }));
+    openCardMenuAndClick(/Ubah/);
     expect(container.querySelector("#plan-dest")).not.toBeNull();
     expect(container.querySelector("#plan-leg-0-stop")).not.toBeNull();
     expect(container.querySelector("#plan-leg-0-route")).not.toBeNull();
@@ -557,7 +691,7 @@ describe("PlanSlide — mode ubah (form)", () => {
 
   it("ikon emoji per halte bisa diisi di form dan tersimpan (tujuan + tiap leg)", () => {
     const { props } = setup();
-    fireEvent.click(screen.getByRole("button", { name: "Ubah" }));
+    openCardMenuAndClick(/Ubah/);
     const destIcon = screen.getByLabelText("Ikon halte tujuan (emoji):") as HTMLInputElement;
     expect(destIcon.value).toBe("💼");
     fireEvent.change(destIcon, { target: { value: "🏋️" } });
@@ -576,7 +710,7 @@ describe("PlanSlide — mode ubah (form)", () => {
 
   it("id input ikon unik per field (tidak ada id ganda)", () => {
     const { container } = setup();
-    fireEvent.click(screen.getByRole("button", { name: "Ubah" }));
+    openCardMenuAndClick(/Ubah/);
     expect(container.querySelector("#plan-dest-icon")).not.toBeNull();
     expect(container.querySelector("#plan-leg-0-icon")).not.toBeNull();
     expect(container.querySelector("#plan-leg-1-icon")).not.toBeNull();
@@ -585,7 +719,7 @@ describe("PlanSlide — mode ubah (form)", () => {
 
   it("arah per rute bisa diubah lewat <select> (opsi dari terminus seed bila detail belum ada)", () => {
     const { props } = setup();
-    fireEvent.click(screen.getByRole("button", { name: "Ubah" }));
+    openCardMenuAndClick(/Ubah/);
     const dirSelect = screen.getByLabelText("Arah rute 6 (Leg 1)") as HTMLSelectElement;
     expect(dirSelect.value).toBe("Galunggung");
     fireEvent.change(dirSelect, { target: { value: "Ragunan" } });
@@ -597,7 +731,7 @@ describe("PlanSlide — mode ubah (form)", () => {
 
   it("v1.10.4 — dropdown 'Tujuan' per rute: opsi terminus; 6K default 'Karet'; pilihan tersimpan", () => {
     const { props } = setup();
-    fireEvent.click(screen.getByRole("button", { name: "Ubah" }));
+    openCardMenuAndClick(/Ubah/);
     // Leg 2, rute 6K: tujuan default "Karet" (rencana default v1.10.4).
     const destSelect = screen.getByLabelText("Tujuan rute 6K (Leg 2)") as HTMLSelectElement;
     expect(destSelect.value).toBe("Karet");
@@ -631,7 +765,7 @@ describe("PlanSlide — mode ubah (form)", () => {
     // etaByParent-nya memuat tujuan (mock setia data live).
     expect(screen.getByText("12 min")).toBeTruthy();
     expect(screen.queryByText("5 min")).toBeNull();
-    expect(screen.getByText("est. ke 19 min")).toBeTruthy();
+    expect(screen.getByText(`Tiba tujuan ~${fmtClock(NOW + 19 * 60000)}`)).toBeTruthy();
   });
 });
 

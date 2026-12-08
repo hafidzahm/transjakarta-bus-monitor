@@ -274,17 +274,21 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     await vi.waitFor(() => {
       expect(subscribeCalls().some((c) => (c[0] as string[]).includes("/mobile_armada/+/6K/#"))).toBe(true);
     });
-    // v1.10.2 — Home Rencana = daftar kartu ringkas (judul + est. ke
-    // + emoji; judul leg / "Turun di" hanya ada di Detail Rencana).
+    // v1.10.9 — Home Rencana = daftar kartu hero (judul + asal →
+    // tujuan + ETA besar + "Tiba tujuan ~HH:MM"; judul leg / "Turun
+    // di" hanya ada di Detail Rencana).
     expect(screen.getByText("Kerja — Mampang → Mega Kuningan")).toBeInTheDocument();
     expect(screen.queryByText("Mulai di Halte Mampang Prapatan")).toBeNull();
     expect(screen.queryByText("Turun di Mega Kuningan")).toBeNull();
-    expect(screen.getAllByText("est. ke —")).toHaveLength(2);
+    const rencanaHome = document.querySelector("#rencana") as HTMLElement;
+    expect(within(rencanaHome).getAllByText("—")).toHaveLength(2);
+    expect(within(rencanaHome).queryByText(/est\. ke/)).toBeNull();
     expect(screen.getByRole("heading", { name: "Rencana" })).toBeInTheDocument();
     // Tombol Filter tidak tampil di slide Rencana.
     expect(screen.queryByRole("button", { name: /Filter/ })).toBeNull();
-    // Ubah nama lewat form -> tersimpan ke localStorage (savePlan App).
-    fireEvent.click(screen.getByRole("button", { name: "Ubah" }));
+    // Ubah nama lewat form (di balik menu ⋮) -> tersimpan ke localStorage (savePlan App).
+    fireEvent.click(screen.getByRole("button", { name: "Menu rencana" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Ubah/ }));
     const nameInput = screen.getByLabelText("Nama rencana:") as HTMLInputElement;
     fireEvent.change(nameInput, { target: { value: "Kerja pagi" } });
     fireEvent.click(screen.getByRole("button", { name: "Simpan rencana" }));
@@ -336,12 +340,12 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     // menampilkan bus yang sama (mis. "2 min", "BMP-64"), jadi query
     // dokumen-luas jadi ambigu ("Found multiple elements").
     const rencana = document.querySelector("#rencana") as HTMLElement;
-    // Kartu ringkas: hanya bus tercepat per leg (2 min + 7 min) +
-    // est. ke fallback ke ETA halte naik (tanpa ETA ke tujuan).
+    // Kartu hero: hanya bus tercepat per leg (2 min + 7 min) +
+    // "Tiba tujuan ~HH:MM" fallback ke ETA halte naik (tanpa ETA ke tujuan).
     expect(await within(rencana).findByText("2 min", {}, { timeout: 5000 })).toBeInTheDocument();
     expect(within(rencana).getByText("7 min")).toBeInTheDocument();
-    expect(within(rencana).getByText("est. ke 2 min")).toBeInTheDocument();
-    expect(within(rencana).getByText("est. ke 7 min")).toBeInTheDocument();
+    expect(within(rencana).getAllByText(/Tiba tujuan ~\d{2}:\d{2}/)).toHaveLength(2);
+    expect(within(rencana).queryByText(/est\. ke/)).toBeNull();
     expect(within(rencana).queryByText("5 min")).toBeNull();
     expect(within(rencana).queryByText("9 min")).toBeNull();
     expect(within(rencana).queryByText("BMP-61")).toBeNull();
@@ -404,8 +408,9 @@ describe("App smoke (mqtt + BE di-mock)", () => {
       expect(screen.queryByText("Kuningan — transfer ke rute 6K")).toBeNull();
     });
     expect(screen.getByText("Kerja — Mampang → Mega Kuningan")).toBeInTheDocument();
-    // Buka form Edit dari daftar -> back HP -> kembali ke daftar (form tertutup).
-    fireEvent.click(screen.getByRole("button", { name: "Ubah" }));
+    // Buka form Edit dari daftar (lewat menu ⋮) -> back HP -> kembali ke daftar (form tertutup).
+    fireEvent.click(screen.getByRole("button", { name: "Menu rencana" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Ubah/ }));
     expect(screen.getByLabelText("Nama rencana:")).toBeInTheDocument();
     window.history.back();
     await vi.waitFor(() => {
