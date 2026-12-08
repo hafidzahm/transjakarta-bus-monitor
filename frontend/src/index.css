@@ -103,7 +103,8 @@
 
 body {
   margin: 0;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  /* v1.10.7 — Montserrat (ter-bundle via @fontsource); fallback system sans. */
+  font-family: "Montserrat", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   font-size: var(--font-size-base);
   line-height: 1.5;
   color: var(--color-neutral-900);
