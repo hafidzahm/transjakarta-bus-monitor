@@ -229,6 +229,58 @@ describe("PlanSlide — Detail Rencana (v1.10.2)", () => {
     expect(row3?.querySelector(".route-badge")?.textContent).toBe("6H");
   });
 
+  it("v1.10.8 (issue #41) — daftar rute: pill sebaris + arah sebagai daftar panah berurutan", () => {
+    setup({ buses: detailBuses, detailPlanId: DEFAULT_PLANS[0].id });
+    const legs = document.querySelectorAll(".plan-timeline-leg .plan-leg-routes");
+    expect(legs).toHaveLength(2);
+    // Leg 1: pill 6/6A/6H dalam satu baris, arah "→ arah ..." di
+    // bawahnya dengan urutan yang sama (sesuai mockup).
+    const pills1 = [...legs[0].querySelectorAll(".plan-leg-pills .route-badge")].map(
+      (b) => b.textContent,
+    );
+    expect(pills1).toEqual(["6", "6A", "6H"]);
+    const dirs1 = [...legs[0].querySelectorAll(".plan-leg-direction")].map(
+      (d) => d.textContent,
+    );
+    expect(dirs1).toEqual([
+      "→ arah Galunggung",
+      "→ arah Balai Kota via Kuningan",
+      "→ arah Senen",
+    ]);
+    // Leg 2: satu rute 6K.
+    const pills2 = [...legs[1].querySelectorAll(".plan-leg-pills .route-badge")].map(
+      (b) => b.textContent,
+    );
+    expect(pills2).toEqual(["6K"]);
+    const dirs2 = [...legs[1].querySelectorAll(".plan-leg-direction")].map(
+      (d) => d.textContent,
+    );
+    expect(dirs2).toEqual(["→ arah Kuningan dan Karet"]);
+    // Desain lama (pill + arah inline per rute) sudah tidak dipakai di Detail.
+    expect(legs[0].querySelector(".plan-leg-route")).toBeNull();
+  });
+
+  it("v1.10.8 (issue #41) — rute tanpa arah menampilkan '→ semua arah'", () => {
+    const planNoDir: TravelPlan = {
+      ...DEFAULT_PLANS[0],
+      legs: [
+        {
+          id: "leg-nodir",
+          stopCode: "H00123P",
+          stopName: "Mampang Prapatan",
+          routes: [{ code: "6" }, { code: "6A", direction: "Balai Kota via Kuningan" }],
+        },
+        DEFAULT_PLANS[0].legs[1],
+      ],
+    };
+    setup({ buses: detailBuses, plans: [planNoDir], detailPlanId: DEFAULT_PLANS[0].id });
+    const legs = document.querySelectorAll(".plan-timeline-leg .plan-leg-routes");
+    const dirs = [...legs[0].querySelectorAll(".plan-leg-direction")].map(
+      (d) => d.textContent,
+    );
+    expect(dirs).toEqual(["→ semua arah", "→ arah Balai Kota via Kuningan"]);
+  });
+
   it("klik baris bus di Detail (mouse + Enter/Space) membuka Detail Bus yang benar", () => {
     const { props } = setup({
       buses: [

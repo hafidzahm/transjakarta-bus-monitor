@@ -543,7 +543,11 @@ body {
 /* Slide Rencana (v1.10.0, issue #25) */
 .plan-leg { border: 1px solid var(--color-neutral-200); border-radius: 8px; padding: 10px 12px; margin-top: 10px; }
 .plan-leg-head { font-weight: 600; }
-.plan-leg-routes { display: flex; flex-wrap: wrap; gap: var(--space-xs); margin: 6px 0; align-items: center; }
+.plan-leg-routes { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; align-items: flex-start; }
+/* v1.10.8 (issue #41) — daftar rute Detail samakan dengan mockup:
+   pill-pil sebaris + arah sebagai daftar panah di bawahnya. */
+.plan-leg-pills { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+.plan-leg-direction { line-height: 1.5; }
 .plan-leg-route { display: inline-flex; gap: 6px; align-items: center; }
 .plan-bus { display: flex; gap: 8px; align-items: baseline; padding: 2px 0; }
 /* v1.10.5 (issue #35) — pill peran bus di Rencana (kartu ringkas +
