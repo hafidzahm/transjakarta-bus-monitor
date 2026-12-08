@@ -5,6 +5,9 @@
 // leg berikut baris ringkas (pill rute + ETA + jam tiba). Tanpa bus:
 // semua pill rute leg + "—", tanpa jam tiba. Ikon tujuan tampil
 // sekali per kartu (di hero leg pertama). Ketuk kartu -> Detail.
+// v1.10.10 (issue #45) — subhead + state kosong Rencana jujur soal
+// koneksi: prop `connected` dari App; "Live" hanya bila tersambung,
+// bila putus tampil "Tidak tersambung" + petunjuk periksa koneksi.
 // Detail: nomor bus, ikon rute, 3 bus per leg + estimasi per bus
 // (jam tiba di halte tujuan leg itu); tiap baris bus bisa diklik ke
 // Detail Bus. Form (mode ubah): nama rencana, tujuan, tiap leg
@@ -42,6 +45,9 @@ export interface PlanSlideProps {
   routesSource: "api" | "seed" | "loading";
   routeDetailsById: Record<string, RouteDetail>;
   buses: BusRecord[];
+  /** Status koneksi MQTT dari App (v1.10.10, issue #45) — subhead +
+      state kosong Rencana harus jujur: "Live" hanya bila tersambung. */
+  connected: boolean;
   onSelectBus: (b: BusRecord) => void;
   now: number;
   onLookupCode: (code: string) => Promise<SeedStop | null>;
@@ -220,6 +226,7 @@ export function PlanSlide({
   routesSource,
   routeDetailsById,
   buses,
+  connected,
   onSelectBus,
   now,
   onLookupCode,
@@ -295,15 +302,27 @@ export function PlanSlide({
     );
   };
 
+  // v1.10.10 (issue #45) — status koneksi jujur di Rencana: label
+  // "Live" dulu statis (selalu hijau) walau MQTT putus; kini mengikuti
+  // `connected` dari App (state yang sama dengan titik koneksi Halte).
+  // Dipakai di kedua subhead (tanpa rencana dan dengan rencana).
+  const connStatus = connected ? (
+    <span className="plan-list-live">
+      <span className="plan-live-dot" aria-hidden="true" /> Live
+    </span>
+  ) : (
+    <span className="plan-list-live plan-list-live-off">
+      <span className="plan-live-dot plan-live-dot-off" aria-hidden="true" /> Tidak tersambung
+    </span>
+  );
+
   // --- Empty state: belum ada rencana sama sekali ---
   if (plans.length === 0 && !draft) {
     return (
       <div>
         <p className="plan-list-subhead small">
           {`Belum ada rencana • diperbarui ${fmtClock(now)} `}
-          <span className="plan-list-live">
-            <span className="plan-live-dot" aria-hidden="true" /> Live
-          </span>
+          {connStatus}
         </p>
         <p className="small">
           Belum ada rencana perjalanan. Buat rencana pertamamu — mis. perjalanan kerja
@@ -673,8 +692,17 @@ export function PlanSlide({
                   </div>
                   {next.length === 0 ? (
                     <p className="small">
-                      Belum ada bus live {leg.routes.map((r) => r.code).join(", ")} — menunggu
-                      pesan pertama.
+                      {connected ? (
+                        <>
+                          Belum ada bus live {leg.routes.map((r) => r.code).join(", ")} — menunggu
+                          pesan pertama.
+                        </>
+                      ) : (
+                        <>
+                          Belum ada bus live {leg.routes.map((r) => r.code).join(", ")} — tidak
+                          tersambung, periksa koneksi internet.
+                        </>
+                      )}
                     </p>
                   ) : (
                     <div className="plan-hero">
@@ -780,13 +808,18 @@ export function PlanSlide({
     <div>
       <p className="plan-list-subhead small">
         {`${plans.length} rencana aktif • diperbarui ${fmtClock(now)} `}
-        <span className="plan-list-live">
-          <span className="plan-live-dot" aria-hidden="true" /> Live
-        </span>
+        {connStatus}
       </p>
       {plans.map((plan) => {
         const confirming = confirmDeleteId === plan.id;
         const menuOpen = cardMenuOpenId === plan.id;
+        // v1.10.10 (issue #45) — petunjuk koneksi sekali per kartu bila
+        // ada leg tanpa bus dan MQTT putus (bukan per leg, supaya tidak
+        // berulang); subhead di atas sudah menunjukkan "Tidak tersambung".
+        const anyLegEmpty = plan.legs.some(
+          (leg, li) =>
+            nextBusesForLeg(buses, leg, routeDetailsById, legDestinationCode(plan, li)).length === 0,
+        );
         return (
           <article
             key={plan.id}
@@ -969,6 +1002,9 @@ export function PlanSlide({
                 );
               })}
             </div>
+            {!connected && anyLegEmpty ? (
+              <p className="small plan-conn-hint">Tidak tersambung — periksa koneksi internet.</p>
+            ) : null}
           </article>
         );
       })}
