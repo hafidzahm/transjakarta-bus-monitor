@@ -249,6 +249,67 @@ describe("PlanSlide — Detail Rencana (v1.10.2)", () => {
   });
 });
 
+describe("PlanSlide — pill peran (v1.10.5, issue #35)", () => {
+  // Bus lanjut ala DMR-250236: tripHead "KUNINGAN" tapi `stops` memuat
+  // Kuningan dua kali (tiba 5, berangkat 11) + lanjutan ke Mega Kuningan.
+  const lanjut236 = () =>
+    bus({
+      id: "250236",
+      bodyNo: "DMR-250236",
+      route: "6K",
+      tripHead: "KUNINGAN",
+      etaByParent: { H00043P: 5, B02396P: 17 },
+      stops: [
+        { parent_stop_id: "H00043P", eta: 5 },
+        { parent_stop_id: "H00043P", eta: 11 },
+        { parent_stop_id: "B00163P", eta: 11 },
+        { parent_stop_id: "B02396P", eta: 17 },
+      ],
+    });
+
+  it("kartu ringkas: bus lanjut tampil sebagai PENAIKAN dengan ETA keberangkatan 11 min (bukan 5)", () => {
+    setup({ buses: [lanjut236()] });
+    // Leg 2 tidak lagi kosong; ETA naik 11 min, bukan kedatangan 5 min.
+    expect(screen.getByText("11 min")).toBeTruthy();
+    expect(screen.queryByText("5 min")).toBeNull();
+    expect(screen.getByText("est. ke 17 min")).toBeTruthy();
+    // Pill peran PENAIKAN tampil di baris leg 2 kartu ringkas.
+    expect(screen.getAllByText("PENAIKAN")).toHaveLength(1);
+    expect(screen.queryByText("PENURUNAN")).toBeNull();
+  });
+
+  it("Detail Rencana: baris bus lanjut menampilkan PENAIKAN + ETA 11 min + nomor bodi", () => {
+    setup({ buses: [lanjut236()], detailPlanId: DEFAULT_PLANS[0].id });
+    expect(screen.getByText("DMR-250236")).toBeTruthy();
+    expect(screen.getByText("11 min")).toBeTruthy();
+    expect(screen.getByText("PENAIKAN")).toBeTruthy();
+    expect(screen.getByText("est. ke 17 min")).toBeTruthy();
+    expect(screen.queryByText("5 min")).toBeNull();
+  });
+
+  it("Detail Rencana: pill PENURUNAN tampil bila bus berperang penurunan lolos gerbang tujuan leg", () => {
+    // Kasus tepi (satu-satunya cara bus PENURUNAN tampil di leg 2):
+    // bus sudah melewati Mega Kuningan lalu berakhir di Kuningan
+    // (stops [Mega Kuningan, Kuningan]) — peran PENURUNAN, tapi lolos
+    // gerbang `busContinuesToDestination` karena tujuan leg ada di
+    // stops-nya. Bus penurunan SEJATI (stops berakhir di Kuningan
+    // TANPA tujuan leg) TIDAK PERNAH tampil di leg 2 — gerbang itu
+    // mengecualikannya, apa pun pilihan dropdown tujuan.
+    const dropoff = bus({
+      id: "turun",
+      bodyNo: "DMR-250228",
+      route: "6K",
+      etaByParent: { H00043P: 5, B02396P: 11 },
+      stops: [{ parent_stop_id: "B02396P" }, { parent_stop_id: "H00043P" }],
+    });
+    setup({ buses: [dropoff], detailPlanId: DEFAULT_PLANS[0].id });
+    expect(screen.getByText("DMR-250228")).toBeTruthy();
+    expect(screen.getByText("5 min")).toBeTruthy();
+    expect(screen.getByText("PENURUNAN")).toBeTruthy();
+    expect(screen.getByText("est. ke 11 min")).toBeTruthy();
+  });
+});
+
 describe("PlanSlide — mode ubah (form)", () => {
   it("'Ubah' membuka form; ubah nama + simpan memanggil onSavePlan", () => {
     const { props } = setup();

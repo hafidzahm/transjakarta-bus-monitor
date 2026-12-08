@@ -7,6 +7,7 @@
 // kode, ETA jatuh ke null (tampil "-"), daftar jatuh ke kosong (UI
 // menampilkan catatan jujur).
 import { pick, serverEtaForRef, type BusRecord } from "./bus";
+import type { BusRole } from "./planEta";
 import type { RouteDirection } from "./routeDirections";
 
 export interface UpcomingStop {
@@ -14,6 +15,11 @@ export interface UpcomingStop {
   name: string;
   etaMin: number | null;
   isRef: boolean;
+  /** v1.10.5 (issue #35, usulan Abdul) — peran kemunculan ini bila
+      kodenya duplikat dalam daftar: kemunculan pertama = PENURUNAN
+      (bus tiba), kemunculan kedua = PENAIKAN (bus berangkat lagi).
+      Tidak ada bila kode hanya muncul sekali (bukan putar di halte). */
+  role?: BusRole;
 }
 
 export interface UpcomingCtx {
@@ -94,6 +100,31 @@ function numOrNull(v: unknown): number | null {
   return isNaN(n) ? null : n;
 }
 
+/** v1.10.5 (issue #35) — tandai peran kemunculan ganda dalam daftar
+    upcoming: kode yang muncul dua kali = bus tiba di halte itu
+    (PENURUNAN, kemunculan pertama) lalu berangkat lagi sebagai trip
+    berikut (PENAIKAN, kemunculan kedua) — putar di halte, mis. 6K di
+    Kuningan: 5 min lalu 11 min. Kode tunggal tidak diberi peran.
+    Kemunculan ketiga dst. (tidak mungkin di data nyata) dibiarkan
+    tanpa peran. */
+function withDuplicateRoles(list: UpcomingStop[]): UpcomingStop[] {
+  const counts = new Map<string, number>();
+  for (const s of list) {
+    const k = s.code.toUpperCase();
+    counts.set(k, (counts.get(k) ?? 0) + 1);
+  }
+  const seen = new Map<string, number>();
+  return list.map((s) => {
+    const k = s.code.toUpperCase();
+    if ((counts.get(k) ?? 0) < 2) return s;
+    const n = (seen.get(k) ?? 0) + 1;
+    seen.set(k, n);
+    if (n === 1) return { ...s, role: "dropoff" as const };
+    if (n === 2) return { ...s, role: "pickup" as const };
+    return s;
+  });
+}
+
 // Format nilai `type` mentah dari pesan menjadi kata-kata huruf besar
 // ala TJ ("ANGKUTAN UMUM INTEGRASI"): trim, pemisah _ dan - menjadi
 // spasi, spasi ganda dirapikan, huruf besar. Kosong -> "" (UI
@@ -139,12 +170,14 @@ export function buildUpcomingStops(bus: BusRecord, ctx: UpcomingCtx): UpcomingSt
     }
     const idx = entries.findIndex((e) => sameCode(e.code, nextCode));
     if (idx >= 0) {
-      return entries.slice(idx).map((e) => ({
-        code: e.code,
-        name: nameFor(e.code),
-        etaMin: e.eta !== null ? e.eta : serverEtaForRef(bus, { code: e.code, name: e.code }),
-        isRef: isRef(e.code),
-      }));
+      return withDuplicateRoles(
+        entries.slice(idx).map((e) => ({
+          code: e.code,
+          name: nameFor(e.code),
+          etaMin: e.eta !== null ? e.eta : serverEtaForRef(bus, { code: e.code, name: e.code }),
+          isRef: isRef(e.code),
+        })),
+      );
     }
   }
 
@@ -159,12 +192,20 @@ export function buildUpcomingStops(bus: BusRecord, ctx: UpcomingCtx): UpcomingSt
   if (dir && nextCode) {
     const idx = dir.stops.findIndex((s) => sameCode(s.code, nextCode));
     if (idx >= 0) {
-      return dir.stops.slice(idx).map((s) => ({
-        code: s.code,
-        name: s.name || nameFor(s.code),
-        etaMin: serverEtaForRef(bus, { code: s.code, name: s.name || s.code }),
-        isRef: isRef(s.code),
-      }));
+      // Jalur cadangan: label peran tetap dari duplikat urutan trip
+      // (arah loop memuat halte putar dua kali, mis. 6K Kuningan) —
+      // tapi ETA keduanya berasal dari etaByParent (keyed by kode),
+      // jadi ETA kemunculan PENAIKAN di sini = ETA kedatangan; itu
+      // keterbatasan jalur cadangan, bukan karangan (bila `stops`
+      // mentah ada, jalur utama yang dipakai dan ETA-nya per entri).
+      return withDuplicateRoles(
+        dir.stops.slice(idx).map((s) => ({
+          code: s.code,
+          name: s.name || nameFor(s.code),
+          etaMin: serverEtaForRef(bus, { code: s.code, name: s.name || s.code }),
+          isRef: isRef(s.code),
+        })),
+      );
     }
   }
   return [];

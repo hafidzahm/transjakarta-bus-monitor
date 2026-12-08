@@ -124,6 +124,59 @@ describe("BusDetail (v1.4.0)", () => {
   });
 });
 
+describe("BusDetail — label peran duplikat (v1.10.5, issue #35)", () => {
+  it("Kuningan muncul dua kali (ala DMR-250236): pertama PENURUNAN 5 min, kedua PENAIKAN 11 min", () => {
+    const names: Record<string, string> = {
+      H00043P: "Kuningan",
+      B00163P: "BNI Syariah",
+      B02396P: "Mega Kuningan",
+    };
+    render(
+      <BusDetail
+        bus={bus({
+          route: "6K",
+          bodyNo: "DMR-250236",
+          tripHead: "Kuningan",
+          nextStop: { raw: "H00043P-Kuningan", code: "H00043P", name: "Kuningan" },
+          prevStop: { raw: "B02756P-Plaza Festival", code: "B02756P", name: "Plaza Festival" },
+          etaByParent: { H00043P: 5, B00163P: 11, B02396P: 17 },
+          stops: [
+            { parent_stop_id: "H00043P", eta: 5 },
+            { parent_stop_id: "H00043P", eta: 11 },
+            { parent_stop_id: "B00163P", eta: 11 },
+            { parent_stop_id: "B02396P", eta: 17 },
+          ],
+        })}
+        now={NOW}
+        refStop={REF}
+        stopName={(code) => names[code.toUpperCase()]}
+        stopListType={() => undefined}
+        theme="dark"
+        onBack={() => {}}
+      />,
+    );
+    // Kuningan tampil dua kali (dua baris berbeda, bukan satu).
+    expect(screen.getAllByText("Kuningan")).toHaveLength(2);
+    const rows = document.querySelectorAll(".bus-detail-row");
+    expect(rows).toHaveLength(4);
+    expect(rows[0].textContent).toContain("PENURUNAN");
+    expect(rows[0].textContent).toContain("5 min");
+    expect(rows[1].textContent).toContain("PENAIKAN");
+    expect(rows[1].textContent).toContain("11 min");
+    expect(screen.getAllByText("11 min")).toHaveLength(2);
+    expect(screen.getByText("BNI Syariah")).toBeInTheDocument();
+    expect(screen.getByText("Mega Kuningan")).toBeInTheDocument();
+  });
+
+  it("halte tunggal: tanpa label peran", () => {
+    render(
+      <BusDetail bus={bus({})} now={NOW} refStop={REF} stopName={stopName} stopListType={() => undefined} theme="dark" onBack={() => {}} />,
+    );
+    expect(screen.queryByText("PENURUNAN")).not.toBeInTheDocument();
+    expect(screen.queryByText("PENAIKAN")).not.toBeInTheDocument();
+  });
+});
+
 describe("BusDetail trip (v1.9.6, #22 — baris Trip dihapus)", () => {
   it("baris Trip tidak lagi tampil meski dirTripId/dirConfidence diberikan", () => {
     render(

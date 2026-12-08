@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { BusRecord } from "./bus";
 import {
+  boardingEtaAtStop,
   busContinuesToDestination,
+  busRoleAtStop,
   destEtaOfBus,
   legDestinationCode,
   nextBusesForLeg,
@@ -200,14 +202,19 @@ describe("busContinuesToDestination + filter penurunan saja (v1.10.3, diperbaiki
 
   it("kasus pemicu (v1.10.4, mock SETIA data live): 6K 5 min penurunan dikecualikan, 6K 12 min lanjut dipilih", () => {
     // Data live nyata (issue #33, DMR-250228): bus penurunan PUNYA
-    // ETA server ke Mega Kuningan (est. ke 11 min) DAN stops-nya
-    // memuat tujuan — jadi sinyal etaByParent/stops saja TIDAK bisa
-    // membedakannya. Satu-satunya pembeda: tripHead-nya "Kuningan"
-    // (bukan "Karet"). Mock v1.10.3 (bus penurunan tanpa ETA ke
-    // tujuan) itu SALAH dan tidak boleh dipakai lagi.
+    // ETA server ke Mega Kuningan (est. ke 11 min — server berbasis
+    // rute/loop) — tapi `stops`-nya BERAKHIR di Kuningan (tanpa
+    // lanjutan). KOREKSI v1.10.5 (issue #35): mock v1.10.4 yang
+    // memberi stops [Kuningan, Mega Kuningan] pada bus penurunan itu
+    // SALAH secara semantik dan tidak boleh dipakai lagi — bus yang
+    // sisa halte-nya memuat tujuan sesudah halte naik adalah bus
+    // LANJUT (bisa dinaiki), bukan penurunan; buktinya DMR-250236
+    // (issue #35) yang `stops`-nya memuat Kuningan dua kali +
+    // lanjutan. Pembeda penurunan sejati di sini: tripHead "Kuningan"
+    // DAN stops berakhir di Kuningan.
     const dropoff = bus6K("turun", 5, {
       etaByParent: { H00043P: 5, B02396P: 11 },
-      stops: [{ parent_stop_id: "H00043P" }, { parent_stop_id: "B02396P" }],
+      stops: [{ parent_stop_id: "H00043P" }],
       tripHead: "Kuningan",
     });
     // 12 min: lanjut ke Mega Kuningan — tripHead "Karet".
@@ -332,6 +339,110 @@ describe("filter tujuan via tripHead (v1.10.4, issue #33, Opsi B)", () => {
     );
     expect(tripHeadMatchesDestination(bus6K("a", 1), "Karet")).toBe(true);
     expect(tripHeadMatchesDestination(bus6K("a", 1, { tripHead: "Kuningan" }), "")).toBe(true);
+  });
+});
+
+describe("peran bus di halte naik + boarding ETA (v1.10.5, issue #35)", () => {
+  // Leg 2 rencana default: naik 6K di Kuningan, tujuan Mega Kuningan,
+  // tujuan pilihan "Karet".
+  const LEG_KUNINGAN_6K: PlanLeg = {
+    id: "leg-2",
+    stopCode: "H00043P",
+    stopName: "Kuningan",
+    routes: [{ code: "6K", direction: "Kuningan dan Karet", destination: "Karet" }],
+  };
+  const DEST_MEGA = "B02396P";
+  const bus6K = (id: string, eta: number, extra: Partial<BusRecord> = {}): BusRecord =>
+    bus({ id, route: "6K", bodyNo: `DMR-${id}`, etaByParent: { H00043P: eta }, ...extra });
+
+  // Mock ala DMR-250236 (screenshot 8 Des 2026, issue #35): tripHead
+  // "KUNINGAN" (tujuan trip SAAT INI), tapi `stops` memuat Kuningan
+  // dua kali (tiba 5 min, berangkat 11 min) + BNI Syariah + Mega
+  // Kuningan — bus LANJUT, bukan penurunan.
+  const lanjut236 = () =>
+    bus6K("250236", 5, {
+      tripHead: "KUNINGAN",
+      etaByParent: { H00043P: 5, B02396P: 17 },
+      stops: [
+        { parent_stop_id: "H00043P", eta: 5 },
+        { parent_stop_id: "H00043P", eta: 11 },
+        { parent_stop_id: "B00163P", eta: 11 },
+        { parent_stop_id: "B02396P", eta: 17 },
+      ],
+    });
+
+  it("busRoleAtStop: duplikat halte naik + lanjutan = PENAIKAN", () => {
+    expect(busRoleAtStop(lanjut236(), "H00043P", DEST_MEGA)).toBe("pickup");
+  });
+
+  it("busRoleAtStop: tujuan sesudah halte naik (tanpa duplikat) = PENAIKAN", () => {
+    const b = bus6K("x", 8, {
+      stops: [{ parent_stop_id: "H00043P" }, { parent_stop_id: "B02396P" }],
+    });
+    expect(busRoleAtStop(b, "H00043P", DEST_MEGA)).toBe("pickup");
+  });
+
+  it("busRoleAtStop: stops berakhir di halte naik = PENURUNAN", () => {
+    const b = bus6K("x", 5, { stops: [{ parent_stop_id: "H00043P" }] });
+    expect(busRoleAtStop(b, "H00043P", DEST_MEGA)).toBe("dropoff");
+  });
+
+  it("busRoleAtStop: melewati halte naik ke halte lain (bukan tujuan) = PENAIKAN", () => {
+    const b = bus6K("x", 6, {
+      stops: [{ parent_stop_id: "H00043P" }, { parent_stop_id: "B00163P" }],
+    });
+    expect(busRoleAtStop(b, "H00043P", DEST_MEGA)).toBe("pickup");
+  });
+
+  it("busRoleAtStop: stops kosong / halte naik tak ada di stops = undefined (fail-open)", () => {
+    expect(busRoleAtStop(bus6K("x", 6), "H00043P", DEST_MEGA)).toBeUndefined();
+    const noStop = bus6K("x", 6, { stops: [{ parent_stop_id: "B00163P" }] });
+    expect(busRoleAtStop(noStop, "H00043P", DEST_MEGA)).toBeUndefined();
+  });
+
+  it("boardingEtaAtStop: kemunculan kedua 11 min; tunggal / tanpa eta -> null", () => {
+    expect(boardingEtaAtStop(lanjut236(), "H00043P")).toBe(11);
+    const single = bus6K("x", 8, { stops: [{ parent_stop_id: "H00043P", eta: 8 }] });
+    expect(boardingEtaAtStop(single, "H00043P")).toBeNull();
+    const noEta = bus6K("x", 8, {
+      stops: [{ parent_stop_id: "H00043P", eta: 5 }, { parent_stop_id: "H00043P" }],
+    });
+    expect(boardingEtaAtStop(noEta, "H00043P")).toBeNull();
+    expect(boardingEtaAtStop(bus6K("x", 8), "H00043P")).toBeNull();
+  });
+
+  it("nextBusesForLeg ala DMR-250236: tripHead 'KUNINGAN' TAPI tampil sebagai PENAIKAN, ETA keberangkatan 11 (bukan 5)", () => {
+    const out = nextBusesForLeg([lanjut236()], LEG_KUNINGAN_6K, {}, DEST_MEGA);
+    expect(out.map((x) => x.bus.id)).toEqual(["250236"]);
+    expect(out[0].etaMin).toBe(11);
+    expect(out[0].role).toBe("pickup");
+    // "Est. ke" tujuan TIDAK berubah (dari etaByParent).
+    expect(destEtaOfBus(out[0].bus, DEST_MEGA)).toBe(17);
+  });
+
+  it("nextBusesForLeg: bus penurunan SEJATI (stops berakhir di Kuningan) tetap dikecualikan (R22)", () => {
+    const dropoff = bus6K("turun", 5, {
+      tripHead: "Kuningan",
+      etaByParent: { H00043P: 5, B02396P: 11 },
+      stops: [{ parent_stop_id: "H00043P" }],
+    });
+    const out = nextBusesForLeg([dropoff, lanjut236()], LEG_KUNINGAN_6K, {}, DEST_MEGA);
+    expect(out.map((x) => x.bus.id)).toEqual(["250236"]);
+  });
+
+  it("nextBusesForLeg: urutan memakai ETA naik — berangkat 11 min mendahului berangkat 14 min", () => {
+    const other = bus6K("lain", 12, {
+      tripHead: "Karet",
+      etaByParent: { H00043P: 12, B02396P: 20 },
+      stops: [
+        { parent_stop_id: "H00043P", eta: 12 },
+        { parent_stop_id: "H00043P", eta: 14 },
+        { parent_stop_id: "B02396P", eta: 20 },
+      ],
+    });
+    const out = nextBusesForLeg([other, lanjut236()], LEG_KUNINGAN_6K, {}, DEST_MEGA);
+    expect(out.map((x) => x.bus.id)).toEqual(["250236", "lain"]);
+    expect(out.map((x) => x.etaMin)).toEqual([11, 14]);
   });
 });
 
