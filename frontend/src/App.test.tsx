@@ -118,24 +118,69 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     expect(screen.queryByRole("table")).toBeInTheDocument();
   });
 
-  it("v1.9.2 (M2) — lipatan filter: default tersembunyi, tombol berlabel 'Filter ▾/▴', pilihan tersimpan", async () => {
+  it("v1.9.2 (M2) — lipatan filter: panel lanjutan default tersembunyi, baris chip tetap terlihat di sheet; tombol berlabel 'Filter ▾/▴', pilihan tersimpan", async () => {
     localStorage.removeItem("tjFiltersOpen");
     render(<App />);
     expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
-    // Default tersembunyi (v1.2.20): chip rute tidak tampil; tombol
-    // kini berlabel "Filter ▾" (v1.9.2 M2 — menimpa panah saja v1.2.20;
-    // aria-label untuk pembaca layar tetap ada).
-    expect(screen.queryByRole("button", { name: "Semua rute" })).not.toBeInTheDocument();
+    // v1.10.14: chip rute kini di baris chip sheet — selalu terlihat,
+    // bukan di balik Filter. Yang tersembunyi default adalah panel
+    // lanjutan ("Cari halte di sekitar saya" + dropdown arah).
+    expect(screen.getByRole("button", { name: "Semua rute" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cari halte di sekitar saya" })).not.toBeInTheDocument();
     const toggle = screen.getByRole("button", { name: "Tampilkan filter" });
     expect(toggle.textContent).toBe("Filter ▾");
     fireEvent.click(toggle);
-    expect(screen.getByRole("button", { name: "Semua rute" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cari halte di sekitar saya" })).toBeInTheDocument();
     expect(localStorage.getItem("tjFiltersOpen")).toBe("1");
     const toggle2 = screen.getByRole("button", { name: "Sembunyikan filter" });
     expect(toggle2.textContent).toBe("Filter ▴");
     fireEvent.click(toggle2);
-    expect(screen.queryByRole("button", { name: "Semua rute" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cari halte di sekitar saya" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Semua rute" })).toBeInTheDocument();
     expect(localStorage.getItem("tjFiltersOpen")).toBe("0");
+  });
+
+  it("v1.10.14 — subjudul sheet hitungan/kesegaran + klik chip rute menyaring daftar", async () => {
+    const { unmount } = render(<App />);
+    expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
+    const connectMock = (mqtt as any).connect;
+    await vi.waitFor(() => expect(connectMock).toHaveBeenCalled());
+    const client = connectMock.mock.results[0].value;
+    onHandler(client, "connect")();
+    onHandler(client, "message")(
+      "/mobile_armada/0021-0020/BMP-240340",
+      Buffer.from(
+        JSON.stringify({
+          bus_body_no: "BMP-240340",
+          route_code: "7B",
+          snap_latitude: -6.24,
+          snap_longitude: 106.82,
+          next_stops: "H00123P-Mampang Prapatan",
+          eta_by_parent_stop_id: { H00123P: 7 },
+          stops: [{ a: 1 }],
+          timestamp: Math.floor(Date.now() / 1000),
+        }),
+      ),
+    );
+    expect(await screen.findByText("7 min", {}, { timeout: 5000 })).toBeInTheDocument();
+    // Subjudul: 1 bus, umur data segar.
+    expect(screen.getByText(/1 bus · diperbarui \d+ detik lalu/)).toBeInTheDocument();
+    // Chip 7B di baris chip sheet; klik -> terpilih (chip-sel).
+    const chip7B = screen.getByRole("button", { name: "Filter rute 7B" });
+    fireEvent.click(chip7B);
+    await vi.waitFor(() => expect(chip7B.className).toContain("chip-sel"));
+    unmount();
+  });
+
+  it("v1.10.14 — mode Rute: Filter tetap di section panel (bukan di sheet); sheet tidak ada", async () => {
+    render(<App />);
+    expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Kartu Rute" }));
+    expect(document.querySelector(".halte-sheet")).toBeNull();
+    // Tombol Filter panel tetap ada; membukanya menampilkan dropdown Arah mode rute.
+    const toggle = screen.getByRole("button", { name: "Tampilkan filter" });
+    fireEvent.click(toggle);
+    expect(screen.getByLabelText("Arah:")).toBeInTheDocument();
   });
 
   it("v1.3.0 — kartu Rute: geser ke Rute tanpa rute terpilih = daftar kosong + pesan pilih rute dulu", async () => {

@@ -41,6 +41,7 @@ import {
   HALTE_SHEET_LIST_HEIGHT_PX,
   clampHalteSheetDragHeight,
   halteSheetMapHeightPx,
+  halteSheetSubtitle,
   snapHalteSheetHeight,
   type HalteSheetPos,
 } from "./lib/halteSheet";
@@ -1868,6 +1869,89 @@ export function App() {
     </div>
   ) : null;
 
+  // v1.10.14 (issue #54, Opsi B) — panel lanjutan Halte ("Cari halte
+  // di sekitar saya" + Arah jalan + Arah) dipakai di dua tempat yang
+  // saling lepas: di dalam sheet (mode Halte Daftar) dan di section
+  // panel (tampilan Tabel mode Halte). Hanya satu yang ter-mount.
+  const halteFilterPanel = (
+    <>
+      <div className="btn-row">
+        <button type="button" className="btn" onClick={nearbyStops}>
+          Cari halte di sekitar saya
+        </button>
+      </div>
+      {actionStat && <p className="small">{actionStat}</p>}
+
+      {/* v1.2.7 — filter arah sempat jadi chip (opsi 2 yang dipilih
+          Abdul: "Arah [tujuan]", bukan "Inbound"/"Outbound").
+          v1.2.12/13 — kedua filter arah kembali ke dropdown atas
+          perintah Abdul (20:01 dan 20:04 WIB): chip memakan terlalu
+          banyak tempat. Nilai dan logika filter TIDAK berubah dari
+          versi chip — hanya bentuknya. */}
+      {/* v1.2.12 — "Arah jalan" kembali ke dropdown: default "Semua
+          arah jalan", opsi "Ke {mata angin}" dari geoChipList yang
+          sama (maks 4, terbanyak dulu). Bila belum ada bus
+          terklasifikasi, dropdown hanya berisi "Semua arah jalan"
+          + catatan (masih dimuat / tidak bisa dihitung). */}
+      <div className="filter-block">
+        <label htmlFor="geoSel">Arah jalan:</label>
+        <select id="geoSel" value={filterGeo} onChange={(e) => setFilterGeo(e.target.value)}>
+          <option value="ALL">Semua arah jalan</option>
+          {geoChipList.map((g) => (
+            <option key={g} value={g}>
+              Ke {g}
+            </option>
+          ))}
+        </select>
+        {geoChipList.length === 0 && (
+          <div className="small">
+            {geoLoading
+              ? "Arah jalan masih dimuat — detail rute patokan sedang diambil di latar belakang, tunggu beberapa detik."
+              : "Arah jalan belum bisa dihitung dari data bus saat ini."}
+          </div>
+        )}
+        {filterGeo !== "ALL" && geoHiddenUnknown > 0 && (
+          <div className="small">
+            {geoHiddenUnknown} bus arah jalan belum diketahui disembunyikan — kembali ke Semua arah
+            jalan untuk melihatnya.
+          </div>
+        )}
+      </div>
+
+      {/* v1.2.13 — "Arah" tujuan juga kembali ke dropdown (konfirmasi
+          Abdul 20:04 WIB: "Arah jalan sudah bener, tinggal Arah
+          yang belum"). Sama seperti Arah jalan di v1.2.12: default
+          "Semua arah", opsi "Arah {headsign/termini}" dari dirs
+          yang sama, nilai filterDir dan logika filter TIDAK
+          berubah — hanya bentuknya yang kembali ringkas. Dengan
+          ini kedua filter arah kembali dropdown, chip hanya
+          tersisa untuk "Rute patokan" (yang memang sedikit dan
+          paling sering dipakai).
+          v1.2.15 — di AKHIR dropdown ini ditambah opsi via pribadi
+          (lihat viaDirection.ts): di Mampang "Arah Patra Kuningan",
+          di Patra "Arah Mampang Prapatan". Nilainya "VIA:<kode>",
+          bukan headsign, dan disaring dengan passesViaStop, bukan
+          dengan pencocokan label tujuan. */}
+      <div className="filter-block">
+        <label htmlFor="dirSel">Arah:</label>
+        <select id="dirSel" value={filterDir} onChange={(e) => setFilterDir(e.target.value)}>
+          <option value="ALL">Semua arah</option>
+          {dirs.map((d) => (
+            <option key={d} value={d}>
+              {isViaFilter(d) ? viaLabel(d, refStop.code) : `Arah ${d}`}
+            </option>
+          ))}
+        </select>
+        {isViaFilter(filterDir) && viaHiddenUnknown > 0 && (
+          <div className="small">
+            {viaHiddenUnknown} bus belum bisa dipastikan lewat {viaLabel(filterDir, refStop.code).replace("Arah ", "")}
+            disembunyikan — detail rutenya belum dimuat atau arahnya tidak terklasifikasi.
+          </div>
+        )}
+      </div>
+    </>
+  );
+
   return (
     <div className="app" data-theme={theme}>
       <a className="skip-link" href="#bus-table">
@@ -1950,7 +2034,10 @@ export function App() {
               v1.10.3 — tombol Filter disembunyikan di slide Rencana
               (Rencana tidak punya filter; panel filter pun disembunyikan
               di bawah). */}
-          {!isPlanMode && (
+          {/* v1.10.14 (issue #54, Opsi B) — tombol Filter mode Halte
+              Daftar pindah ke ujung baris chip di sheet; di sini
+              tombol hanya untuk mode Rute/Koridor/Tabel. */}
+          {!isPlanMode && !isHalteListMode && (
           <div className="btn-row">
             <button
               type="button"
@@ -1963,139 +2050,14 @@ export function App() {
             </button>
           </div>
           )}
-          {filtersOpen && !isRouteMode && !isCorridorMode && !isPlanMode && (
-            <>
-          <div className="btn-row">
-            <button type="button" className="btn" onClick={nearbyStops}>
-              Cari halte di sekitar saya
-            </button>
-          </div>
-          {actionStat && <p className="small">{actionStat}</p>}
-
-          <div className="filter-block">
-            <span className="filter-label">Rute patokan:</span>
-            <div className="chips">
-              <button
-                type="button"
-                className={"chip" + (filterRoute === "ALL" ? " chip-sel" : "")}
-                onClick={() => void onChip("ALL")}
-              >
-                Semua rute
-              </button>
-              {/* v1.3.3 — chip dari rute patokan EFEKTIF (seed +
-                  rute terbukti live). Chip rute live-only diberi
-                  border hijau + title penjelas, supaya jelas itu
-                  bukan dari seed, melainkan terbukti dari pesan live. */}
-              {patokanRoutesInfo.all.map((r) => {
-                const info = ROUTE_INFO[r];
-                const bg = info ? "#" + String(info.color).replace("#", "") : undefined;
-                const fg = info ? "#" + String(info.text || "FFFFFF").replace("#", "") : undefined;
-                const isLiveOnly = patokanRoutesInfo.liveOnly.includes(r);
-                return (
-                  <button
-                    key={r}
-                    type="button"
-                    className={"chip" + (filterRoute === r ? " chip-sel" : "") + (isLiveOnly ? " chip-live" : "")}
-                    title={isLiveOnly ? `${info?.long || r} — terbukti live lewat patokan (belum ada di daftar seed)` : info?.long || r}
-                    onClick={() => void onChip(r)}
-                  >
-                    <span className="route-badge" style={bg ? { background: bg, color: fg } : undefined}>
-                      {r}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {routeDetail && filterRoute !== "ALL" && (
-            <RouteDirectionsPanel detail={routeDetail} refCode={refStop.code} refName={refStop.name} />
-          )}
-
-          {routePanel && (
-            <div
-              className="route-panel"
-              style={
-                routePanel.banner?.bg
-                  ? { background: routePanel.banner.bg, color: routePanel.banner.fg || undefined }
-                  : undefined
-              }
-            >
-              {routePanel.banner && <div>{routePanel.banner.text}</div>}
-              {routePanel.info && <div className="small">{routePanel.info}</div>}
-              {!routePanel.banner && !routePanel.info && <div className="small">Tidak ada info rute.</div>}
-            </div>
-          )}
-
-          {/* v1.2.7 — filter arah sempat jadi chip (opsi 2 yang dipilih
-              Abdul: "Arah [tujuan]", bukan "Inbound"/"Outbound").
-              v1.2.12/13 — kedua filter arah kembali ke dropdown atas
-              perintah Abdul (20:01 dan 20:04 WIB): chip memakan terlalu
-              banyak tempat. Nilai dan logika filter TIDAK berubah dari
-              versi chip — hanya bentuknya. */}
-          {/* v1.2.12 — "Arah jalan" kembali ke dropdown: default "Semua
-              arah jalan", opsi "Ke {mata angin}" dari geoChipList yang
-              sama (maks 4, terbanyak dulu). Bila belum ada bus
-              terklasifikasi, dropdown hanya berisi "Semua arah jalan"
-              + catatan (masih dimuat / tidak bisa dihitung). */}
-          <div className="filter-block">
-            <label htmlFor="geoSel">Arah jalan:</label>
-            <select id="geoSel" value={filterGeo} onChange={(e) => setFilterGeo(e.target.value)}>
-              <option value="ALL">Semua arah jalan</option>
-              {geoChipList.map((g) => (
-                <option key={g} value={g}>
-                  Ke {g}
-                </option>
-              ))}
-            </select>
-            {geoChipList.length === 0 && (
-              <div className="small">
-                {geoLoading
-                  ? "Arah jalan masih dimuat — detail rute patokan sedang diambil di latar belakang, tunggu beberapa detik."
-                  : "Arah jalan belum bisa dihitung dari data bus saat ini."}
-              </div>
-            )}
-            {filterGeo !== "ALL" && geoHiddenUnknown > 0 && (
-              <div className="small">
-                {geoHiddenUnknown} bus arah jalan belum diketahui disembunyikan — kembali ke Semua arah
-                jalan untuk melihatnya.
-              </div>
-            )}
-          </div>
-
-          {/* v1.2.13 — "Arah" tujuan juga kembali ke dropdown (konfirmasi
-              Abdul 20:04 WIB: "Arah jalan sudah bener, tinggal Arah
-              yang belum"). Sama seperti Arah jalan di v1.2.12: default
-              "Semua arah", opsi "Arah {headsign/termini}" dari dirs
-              yang sama, nilai filterDir dan logika filter TIDAK
-              berubah — hanya bentuknya yang kembali ringkas. Dengan
-              ini kedua filter arah kembali dropdown, chip hanya
-              tersisa untuk "Rute patokan" (yang memang sedikit dan
-              paling sering dipakai).
-              v1.2.15 — di AKHIR dropdown ini ditambah opsi via pribadi
-              (lihat viaDirection.ts): di Mampang "Arah Patra Kuningan",
-              di Patra "Arah Mampang Prapatan". Nilainya "VIA:<kode>",
-              bukan headsign, dan disaring dengan passesViaStop, bukan
-              dengan pencocokan label tujuan. */}
-          <div className="filter-block">
-            <label htmlFor="dirSel">Arah:</label>
-            <select id="dirSel" value={filterDir} onChange={(e) => setFilterDir(e.target.value)}>
-              <option value="ALL">Semua arah</option>
-              {dirs.map((d) => (
-                <option key={d} value={d}>
-                  {isViaFilter(d) ? viaLabel(d, refStop.code) : `Arah ${d}`}
-                </option>
-              ))}
-            </select>
-            {isViaFilter(filterDir) && viaHiddenUnknown > 0 && (
-              <div className="small">
-                {viaHiddenUnknown} bus belum bisa dipastikan lewat {viaLabel(filterDir, refStop.code).replace("Arah ", "")}
-                disembunyikan — detail rutenya belum dimuat atau arahnya tidak terklasifikasi.
-              </div>
-            )}
-          </div>
-            </>
-          )}
+          {/* v1.10.14 (issue #54, Opsi B) — panel lanjutan Halte:
+              di mode Halte Daftar isinya pindah ke sheet (di bawah
+              baris chip); di sini hanya untuk tampilan Tabel —
+              kondisi saling lepas dengan sheet, hanya satu yang
+              ter-mount. Blok chip "Rute patokan" dihapus dari panel
+              (chip kini di baris chip sheet); panel arah + info rute
+              juga pindah ke sheet. */}
+          {filtersOpen && !isRouteMode && !isCorridorMode && !isPlanMode && !isHalteListMode && halteFilterPanel}
           {/* v1.3.0 mode rute — filter: HANYA Arah (headsign rute),
               sesuai rekomendasi untuk pertanyaan 4 Abdul (20:47 WIB):
               Rute patokan / Arah jalan / Via semuanya patokan-spesifik
@@ -2288,6 +2250,78 @@ export function App() {
                   </button>
                   {connInfoBox}
                   <p className="halte-sheet-title">Bus Menuju {refStop.name}</p>
+                  <p className="halte-sheet-subtitle small">{halteSheetSubtitle(rows, now, connected)}</p>
+                  {/* v1.10.14 (issue #54, D8) — baris chip rute di dalam
+                      sheet, selalu terlihat (bukan di balik Filter):
+                      "Semua" + satu chip per rute patokan (seed +
+                      live-only). BUKAN pill gabungan seperti mockup B.
+                      Tombol Filter compact di ujung kanan baris, tidak
+                      ikut scroll. */}
+                  <div className="halte-route-chips-row">
+                    <div className="halte-route-chips" role="group" aria-label="Filter rute patokan">
+                      <button
+                        type="button"
+                        className={"chip" + (filterRoute === "ALL" ? " chip-sel" : "")}
+                        aria-pressed={filterRoute === "ALL"}
+                        aria-label="Semua rute"
+                        onClick={() => void onChip("ALL")}
+                      >
+                        Semua rute
+                      </button>
+                      {/* v1.3.3 — chip dari rute patokan EFEKTIF (seed +
+                          rute terbukti live). Chip rute live-only diberi
+                          border hijau + title penjelas, supaya jelas itu
+                          bukan dari seed, melainkan terbukti dari pesan live. */}
+                      {patokanRoutesInfo.all.map((r) => {
+                        const info = ROUTE_INFO[r];
+                        const bg = info ? "#" + String(info.color).replace("#", "") : undefined;
+                        const fg = info ? "#" + String(info.text || "FFFFFF").replace("#", "") : undefined;
+                        const isLiveOnly = patokanRoutesInfo.liveOnly.includes(r);
+                        return (
+                          <button
+                            key={r}
+                            type="button"
+                            className={"chip" + (filterRoute === r ? " chip-sel" : "") + (isLiveOnly ? " chip-live" : "")}
+                            aria-pressed={filterRoute === r}
+                            aria-label={`Filter rute ${r}`}
+                            title={isLiveOnly ? `${info?.long || r} — terbukti live lewat patokan (belum ada di daftar seed)` : info?.long || r}
+                            onClick={() => void onChip(r)}
+                          >
+                            <span className="route-badge" style={bg ? { background: bg, color: fg } : undefined}>
+                              {r}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <button
+                      type="button"
+                      className="btn halte-filter-btn"
+                      aria-expanded={filtersOpen}
+                      aria-label={filtersOpen ? "Sembunyikan filter" : "Tampilkan filter"}
+                      onClick={toggleFilters}
+                    >
+                      Filter {filtersOpen ? "▴" : "▾"}
+                    </button>
+                  </div>
+                  {filtersOpen && halteFilterPanel}
+                  {routeDetail && filterRoute !== "ALL" && (
+                    <RouteDirectionsPanel detail={routeDetail} refCode={refStop.code} refName={refStop.name} />
+                  )}
+                  {routePanel && (
+                    <div
+                      className="route-panel"
+                      style={
+                        routePanel.banner?.bg
+                          ? { background: routePanel.banner.bg, color: routePanel.banner.fg || undefined }
+                          : undefined
+                      }
+                    >
+                      {routePanel.banner && <div>{routePanel.banner.text}</div>}
+                      {routePanel.info && <div className="small">{routePanel.info}</div>}
+                      {!routePanel.banner && !routePanel.info && <div className="small">Tidak ada info rute.</div>}
+                    </div>
+                  )}
                   <BusList rows={rows} emptyState={emptyState} refStop={refStop} now={now} stopListType={stopListType} dirText={dirText} routeMode={isRouteMode} onSelect={openDetail} />
                 </section>
               </div>
