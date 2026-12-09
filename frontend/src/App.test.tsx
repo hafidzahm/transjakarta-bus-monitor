@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act } from "react";
 import { App } from "./App";
 
 vi.mock("mqtt", () => {
@@ -471,6 +472,77 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     expect(screen.queryByLabelText("Rencana aktif")).toBeNull();
     expect(localStorage.getItem("tjActivePlanId")).toBe("plan-pulang");
     unmount();
+  });
+
+  it("v1.10.14 (issue #54, Opsi B) — layout Halte: peta full + kartu overlay + sheet + handle; baris judul lama hilang", async () => {
+    render(<App />);
+    expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
+    const wrap = document.querySelector(".halte-sheet-map") as HTMLElement;
+    expect(wrap).not.toBeNull();
+    expect(wrap.style.getPropertyValue("--halte-map-h")).toBe("50vh");
+    // Kartu overlay: h2 nama + chip kode + conn-dot + label koneksi.
+    const header = document.querySelector(".halte-map-header") as HTMLElement;
+    expect(header).not.toBeNull();
+    expect(header.querySelector("h2")?.textContent).toBe("Mampang Prapatan");
+    expect(header.textContent).toContain("H00123P");
+    expect(header.textContent).toContain("Tidak tersambung");
+    // Sheet: handle + judul (bukan h2) + peta tetap dirender.
+    expect(document.querySelector(".halte-sheet")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Perbesar daftar" })).toBeInTheDocument();
+    expect(screen.getByText("Bus Menuju Mampang Prapatan")).toBeInTheDocument();
+    expect(document.querySelector("section#bus-table .live-map-wrap")).not.toBeNull();
+    // Baris judul lama tidak ada lagi di mode Halte.
+    expect(document.querySelector("section#bus-table .bus-heading-row")).toBeNull();
+  });
+
+  it("v1.10.14 — ketuk handle: peta 50vh -> 240 px, tersimpan tjHalteSheet; ketuk lagi kembali", async () => {
+    localStorage.removeItem("tjHalteSheet");
+    render(<App />);
+    expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
+    const wrap = document.querySelector(".halte-sheet-map") as HTMLElement;
+    const handle = screen.getByRole("button", { name: "Perbesar daftar" });
+    fireEvent.click(handle);
+    expect(wrap.style.getPropertyValue("--halte-map-h")).toBe("240px");
+    expect(localStorage.getItem("tjHalteSheet")).toBe("list");
+    expect(screen.getByRole("button", { name: "Perbesar peta" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Perbesar peta" }));
+    expect(wrap.style.getPropertyValue("--halte-map-h")).toBe("50vh");
+    expect(localStorage.getItem("tjHalteSheet")).toBe("map");
+  });
+
+  it("v1.10.14 — drag handle ke atas: peta mengecil + snap ke 240 px; klik setelah drag tidak toggle", async () => {
+    localStorage.removeItem("tjHalteSheet");
+    render(<App />);
+    expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
+    const wrap = document.querySelector(".halte-sheet-map") as HTMLElement;
+    const handle = screen.getByRole("button", { name: "Perbesar daftar" });
+    // jsdom innerHeight 768: stop peta 384 px, titik tengah snap 312 px.
+    // fireEvent.pointerDown TIDAK meneruskan clientY di jsdom ini
+    // (handler terpanggil dengan clientY undefined) — pakai MouseEvent
+    // bertipe pointerdown yang sampai ke handler React dengan clientY.
+    // dispatchEvent mentah tidak dibungkus act() oleh fireEvent —
+    // bungkus manual supaya update state React ter-flush sebelum asersi.
+    act(() => {
+      handle.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientY: 600 }));
+      handle.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientY: 300 }));
+      handle.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, clientY: 300 }));
+    });
+    expect(wrap.style.getPropertyValue("--halte-map-h")).toBe("240px");
+    expect(localStorage.getItem("tjHalteSheet")).toBe("list");
+    // Klik yang mengikuti drag (browser nyata mengirim click setelah
+    // pointerup) harus ditekan — posisi tetap "list".
+    fireEvent.click(handle);
+    expect(wrap.style.getPropertyValue("--halte-map-h")).toBe("240px");
+    expect(localStorage.getItem("tjHalteSheet")).toBe("list");
+  });
+
+  it("v1.10.14 — posisi sheet tersimpan pulih setelah render ulang", async () => {
+    localStorage.setItem("tjHalteSheet", "list");
+    render(<App />);
+    expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
+    const wrap = document.querySelector(".halte-sheet-map") as HTMLElement;
+    expect(wrap.style.getPropertyValue("--halte-map-h")).toBe("240px");
+    expect(screen.getByRole("button", { name: "Perbesar peta" })).toBeInTheDocument();
   });
 
   it("v1.9.2 (M15, #13) — Detail Bus punya footer: toggle tema dari detail, tetap terang setelah kembali; Mode developer kembali ke daftar dengan panel terbuka", async () => {
