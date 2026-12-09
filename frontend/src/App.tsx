@@ -38,6 +38,13 @@ import { sortRouteRows } from "./lib/routeMode";
 import { routeDisplay, routesFromApi, routesFromSeed, type RouteSearchItem } from "./lib/routes";
 import { useViewport } from "./lib/useViewport";
 import {
+  HALTE_SHEET_LIST_HEIGHT_PX,
+  clampHalteSheetDragHeight,
+  halteSheetMapHeightPx,
+  snapHalteSheetHeight,
+  type HalteSheetPos,
+} from "./lib/halteSheet";
+import {
   busesInBounds,
   nearestBusesToCenter,
   shouldRefetchViewport,
@@ -233,6 +240,79 @@ export function App() {
       return !v;
     });
   };
+  // v1.10.14 (issue #54, Opsi B) — bottom sheet Halte: dua posisi
+  // ("map" = peta 50vh, "list" = peta 240 px), tersimpan di
+  // tjHalteSheet; mengikuti pola kunci yang sudah ada (tjView,
+  // tjFiltersOpen, tjConnInfoOpen).
+  const [halteSheet, setHalteSheet] = useState<HalteSheetPos>(() => {
+    try {
+      return localStorage.getItem("tjHalteSheet") === "list" ? "list" : "map";
+    } catch {
+      return "map";
+    }
+  });
+  // Tinggi peta live saat drag (px); null = pakai stop dari halteSheet.
+  const [halteMapHDrag, setHalteMapHDrag] = useState<number | null>(null);
+  const setHalteSheetPos = (pos: HalteSheetPos) => {
+    setHalteSheet(pos);
+    setHalteMapHDrag(null);
+    try {
+      localStorage.setItem("tjHalteSheet", pos);
+    } catch {
+      /* abaikan */
+    }
+  };
+  const halteMapH =
+    halteMapHDrag !== null ? `${halteMapHDrag}px` : halteSheet === "map" ? "50vh" : `${HALTE_SHEET_LIST_HEIGHT_PX}px`;
+  // Drag handle: pointerdown mencatat Y awal + tinggi awal; pointermove
+  // mengubah tinggi live (dijepit 220 px – 72vh); pointerup tanpa
+  // gerakan berarti (<6 px) = ketuk (onClick yang toggle); bila
+  // bergerak = snap ke stop terdekat + simpan. Klik setelah drag
+  // ditekan lewat suppressHandleClickRef supaya tidak toggle ganda.
+  const handleDragRef = useRef<{ startY: number; startH: number; moved: boolean } | null>(null);
+  const suppressHandleClickRef = useRef(false);
+  const halteMapHNowPx = () =>
+    halteMapHDrag !== null
+      ? halteMapHDrag
+      : halteSheet === "map"
+        ? halteSheetMapHeightPx(window.innerHeight)
+        : HALTE_SHEET_LIST_HEIGHT_PX;
+  const onHandlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    handleDragRef.current = { startY: e.clientY, startH: halteMapHNowPx(), moved: false };
+    try {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    } catch {
+      /* jsdom / browser lama: tanpa capture, drag tetap jalan via move/up */
+    }
+  };
+  const onHandlePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const d = handleDragRef.current;
+    if (!d) return;
+    if (Math.abs(d.startY - e.clientY) >= 6) d.moved = true;
+    if (!d.moved) return;
+    // Tarik handle ke ATAS (clientY mengecil) = sheet naik = peta
+    // mengecil; tarik ke bawah = peta membesar.
+    setHalteMapHDrag(clampHalteSheetDragHeight(d.startH + (e.clientY - d.startY), window.innerHeight));
+  };
+  const onHandlePointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const d = handleDragRef.current;
+    handleDragRef.current = null;
+    if (!d || !d.moved) return;
+    suppressHandleClickRef.current = true;
+    setHalteSheetPos(
+      snapHalteSheetHeight(
+        clampHalteSheetDragHeight(d.startH + (e.clientY - d.startY), window.innerHeight),
+        window.innerHeight,
+      ),
+    );
+  };
+  const onHandleClick = () => {
+    if (suppressHandleClickRef.current) {
+      suppressHandleClickRef.current = false;
+      return;
+    }
+    setHalteSheetPos(halteSheet === "map" ? "list" : "map");
+  };
   // v1.3.0 — mode rute: kartu pencarian aktif (0 = Halte, 1 = Rute)
   // dan rute terpilih. Kartu default Halte (perilaku lama); rute
   // terpilih tersimpan di tjSelectedRoute supaya kembali ke kartu Rute
@@ -283,6 +363,10 @@ export function App() {
   // rute SEMUA rencana (diatur efek ganti kartu); di mode lain topik
   // rencana TIDAK tersubscribe (lihat applyCurrentTopics).
   const isPlanMode = cardIndex === 3;
+  // v1.10.14 (issue #54, Opsi B) — layout B hanya untuk Halte Daftar
+  // (view list, bukan mode Rute/Koridor/Rencana). Mode lain + tampilan
+  // Tabel tidak kena.
+  const isHalteListMode = view === "list" && !isRouteMode && !isCorridorMode && !isPlanMode;
   // v1.10.0 — Rencana (issue #25); v1.10.2 (issue #29): Rencana
   // KELUAR dari carousel — seksi sendiri di bawah panel carousel
   // (selalu tampil, daftar kartu). v1.10.3: masuk lagi sebagai slide
@@ -1751,6 +1835,39 @@ export function App() {
     }
   }
 
+  // v1.10.14 (issue #54, Opsi B) — kontainer info koneksi dipakai di
+  // dua tempat yang saling lepas: di dalam sheet (mode Halte Daftar)
+  // dan di bawah judul lama (mode lain). Hanya satu yang ter-mount.
+  const connInfoBox = connInfoOpen ? (
+    <div className={connected ? "conn-info" : "conn-banner"} role="status">
+      {connected ? (
+        <>{connStatus}</>
+      ) : (
+        <>
+          Tidak ada koneksi — tampilan membeku pada data terakhir (bila ada). Aktifkan Mode developer di
+          paling bawah untuk menghubungkan lagi.
+        </>
+      )}
+      <div className="small">
+        Topik aktif: {topicsInfo.count} (sumber:{" "}
+        {topicsInfo.source === "dynamic"
+          ? "dinamis dari POST /v1/bus"
+          : topicsInfo.source === "route-fallback"
+            ? "fallback topik rute (POST gagal/kosong)"
+            : topicsInfo.source === "corridor"
+              ? "topik koridor"
+              : topicsInfo.source === "plan"
+                ? "topik rencana"
+                : topicsInfo.source === "route"
+                  ? "topik rute"
+                  : topicsInfo.source === "map"
+                    ? "peta + patokan (topik viewport)"
+                    : "hardcode"}
+        )
+      </div>
+    </div>
+  ) : null;
+
   return (
     <div className="app" data-theme={theme}>
       <a className="skip-link" href="#bus-table">
@@ -2016,6 +2133,12 @@ export function App() {
               tidak tersambung. Klik lingkaran = tampil/sembunyikan
               kontainer info koneksi di bawah judul (default
               tersembunyi). Judul sendiri tidak berubah. */}
+          {/* v1.10.14 (issue #54, Opsi B) — mode Halte Daftar tidak
+              lagi memakai baris judul lama: judul + conn-dot pindah
+              ke kartu overlay di atas peta, info koneksi pindah ke
+              dalam sheet. Mode lain (Rute/Koridor/Tabel) tetap di sini. */}
+          {!isHalteListMode && (
+            <>
           <div className="bus-heading-row">
             <h2>{isRouteMode ? (selectedRoute ? routeDisplay(selectedRoute) : "Rute") : isCorridorMode ? (selectedCorridorId ? `Koridor ${selectedCorridorId} — ${corridorLong(selectedCorridorId)}` : "Koridor") : refStop.name}</h2>
             <button
@@ -2033,34 +2156,8 @@ export function App() {
               />
             </button>
           </div>
-          {connInfoOpen && (
-            <div className={connected ? "conn-info" : "conn-banner"} role="status">
-              {connected ? (
-                <>{connStatus}</>
-              ) : (
-                <>
-                  Tidak ada koneksi — tampilan membeku pada data terakhir (bila ada). Aktifkan Mode developer di
-                  paling bawah untuk menghubungkan lagi.
-                </>
-              )}
-              <div className="small">
-                Topik aktif: {topicsInfo.count} (sumber:{" "}
-                {topicsInfo.source === "dynamic"
-                  ? "dinamis dari POST /v1/bus"
-                  : topicsInfo.source === "route-fallback"
-                    ? "fallback topik rute (POST gagal/kosong)"
-                    : topicsInfo.source === "corridor"
-                      ? "topik koridor"
-                      : topicsInfo.source === "plan"
-                        ? "topik rencana"
-                        : topicsInfo.source === "route"
-                          ? "topik rute"
-                          : topicsInfo.source === "map"
-                            ? "peta + patokan (topik viewport)"
-                            : "hardcode"}
-                )
-              </div>
-            </div>
+          {connInfoBox}
+            </>
           )}
           {/* v1.2.17 — tombol Daftar/Tabel PINDAH ke Mode developer
               (perintah Abdul 20:24 WIB, screenshot tombol ini).
@@ -2124,17 +2221,22 @@ export function App() {
               onMakeRef={setRef}
             />
           ) : view === "list" ? (
-            <>
-              {/* v1.8.0 — peta halte patokan (mode normal, perintah
-                  Abdul 4 Des 2026, "kaya di halaman detail bus"):
-                  menempel di atas daftar, daftar tetap di bawah.
-                  Hanya mode patokan (bukan mode Rute) dan hanya
-                  tampilan Daftar. Bus = rows.
-                  v1.9.0 (issue #3, opsi B): halte = patokan + SEMUA
-                  halte di sepanjang rute-rute patokan + garis tiap
-                  rute (satu warna per rute); tanpa follow/"Jadikan
-                  patokan"; fit tetap patokan + bus. */}
-              {!isRouteMode && (
+            isHalteListMode ? (
+              /* v1.10.14 (issue #54, Opsi B) — peta full 50vh + bottom
+                 sheet: peta tetap isinya (LiveMap scope refStop), header
+                 daftar jadi kartu mengambang di atas peta, daftar bus
+                 jadi sheet yang menumpang 24 px (handle drag/ketuk,
+                 2 posisi, tersimpan tjHalteSheet). */
+              <div className="halte-sheet-map" style={{ "--halte-map-h": halteMapH } as React.CSSProperties}>
+                {/* v1.8.0 — peta halte patokan (mode normal, perintah
+                    Abdul 4 Des 2026, "kaya di halaman detail bus"):
+                    menempel di atas daftar, daftar tetap di bawah.
+                    Hanya mode patokan (bukan mode Rute) dan hanya
+                    tampilan Daftar. Bus = rows.
+                    v1.9.0 (issue #3, opsi B): halte = patokan + SEMUA
+                    halte di sepanjang rute-rute patokan + garis tiap
+                    rute (satu warna per rute); tanpa follow/"Jadikan
+                    patokan"; fit tetap patokan + bus. */}
                 <LiveMap
                   scope="refStop"
                   buses={rows}
@@ -2150,7 +2252,47 @@ export function App() {
                   onSelectBus={openDetail}
                   onMakeRef={setRef}
                 />
-              )}
+                <div className="halte-map-header-wrap">
+                  <div className="halte-map-header">
+                    <h2>{refStop.name}</h2>
+                    <span className="halte-map-header-code">{refStop.code}</span>
+                    <button
+                      type="button"
+                      className="conn-dot"
+                      aria-expanded={connInfoOpen}
+                      aria-label={connInfoOpen ? "Sembunyikan info koneksi" : "Tampilkan info koneksi"}
+                      title={connected ? "Tersambung live" : "Tidak tersambung"}
+                      onClick={toggleConnInfo}
+                    >
+                      <span
+                        className="conn-dot-visual"
+                        style={{ backgroundColor: connected ? "var(--color-live)" : "var(--color-stale)" }}
+                        aria-hidden="true"
+                      />
+                    </button>
+                    <span className="halte-map-header-label">{connected ? "Live" : "Tidak tersambung"}</span>
+                  </div>
+                </div>
+                <section className="halte-sheet" aria-label={`Daftar bus menuju ${refStop.name}`}>
+                  <button
+                    type="button"
+                    className="halte-sheet-handle"
+                    aria-expanded={halteSheet === "list"}
+                    aria-label={halteSheet === "map" ? "Perbesar daftar" : "Perbesar peta"}
+                    onPointerDown={onHandlePointerDown}
+                    onPointerMove={onHandlePointerMove}
+                    onPointerUp={onHandlePointerUp}
+                    onClick={onHandleClick}
+                  >
+                    <span className="halte-sheet-handle-grip" aria-hidden="true" />
+                  </button>
+                  {connInfoBox}
+                  <p className="halte-sheet-title">Bus Menuju {refStop.name}</p>
+                  <BusList rows={rows} emptyState={emptyState} refStop={refStop} now={now} stopListType={stopListType} dirText={dirText} routeMode={isRouteMode} onSelect={openDetail} />
+                </section>
+              </div>
+            ) : (
+              <>
               {/* v1.9.0 (issue #4) — peta rute (mode Rute): halte rute
                   + garis + bus rute, cermin peta Koridor. Hanya bila
                   detail rute termuat; tanpa detail -> tidak ada peta
@@ -2182,7 +2324,8 @@ export function App() {
                 <p className="small">Memuat peta rute…</p>
               )}
               <BusList rows={rows} emptyState={emptyState} refStop={refStop} now={now} stopListType={stopListType} dirText={dirText} routeMode={isRouteMode} onSelect={openDetail} />
-            </>
+              </>
+            )
           ) : (
             <BusTable rows={rows} emptyState={emptyState} refStop={refStop} hiddenCols={hiddenCols} now={now} stopListType={stopListType} dirText={dirText} routeMode={isRouteMode || isCorridorMode} onRowClick={openDetail} />
           )}

@@ -471,6 +471,41 @@ body {
    v1.9.0 — dipakai juga peta koridor (scope corridor). */
 .embedded-map .live-map { height: 320px; }
 @media (max-width: 700px) { .embedded-map .live-map { height: 260px; } }
+/* v1.10.14 (issue #54, Opsi B) — layout Halte: peta full + bottom
+   sheet. Tinggi peta dari variabel --halte-map-h (inline di
+   .halte-sheet-map, "50vh" atau "240px" atau px live saat drag),
+   dijepit 320–520 px; hanya layout B yang kena (peta Koridor/Rute
+   tetap 320/260 px di atas). Sheet menumpang 24 px ke atas peta. */
+.halte-sheet-map { position: relative; }
+.halte-sheet-map .embedded-map .live-map { height: var(--halte-map-h, 50vh); min-height: 320px; max-height: 520px; }
+/* Kartu header mengambang di atas peta: wadah pointer-events none
+   supaya geser peta tetap jalan di sekeliling kartu; kartunya sendiri
+   bisa diklik. right 64px menyisakan ruang kontrol zoom MapLibre
+   (NavigationControl top-right). */
+.halte-map-header-wrap { position: absolute; top: 12px; left: 12px; right: 64px; z-index: 5; pointer-events: none; }
+.halte-map-header {
+  pointer-events: auto; display: flex; align-items: center; gap: 8px; min-width: 0;
+  background: var(--color-surface); border: 1px solid var(--color-neutral-200);
+  border-radius: 12px; box-shadow: var(--elevation-1); padding: 6px 12px;
+}
+.halte-map-header h2 { margin: 0; font-size: var(--font-size-base); flex: 1 1 auto; min-width: 0; overflow-wrap: break-word; }
+.halte-map-header-code {
+  flex-shrink: 0; font-size: var(--font-size-xs); font-weight: 700;
+  background: var(--color-neutral-200); color: var(--color-neutral-900);
+  border-radius: 6px; padding: 2px 8px; white-space: nowrap;
+}
+.halte-map-header-label { flex-shrink: 0; font-size: var(--font-size-sm); font-weight: 600; white-space: nowrap; }
+.halte-sheet {
+  margin-top: -24px; position: relative; z-index: 1;
+  background: var(--color-neutral-100); border: 1px solid var(--color-neutral-200); border-bottom: 0;
+  border-radius: 24px 24px 0 0; padding: 8px 16px 16px;
+}
+.halte-sheet-handle {
+  display: block; width: 100%; min-height: 32px; padding: 6px 0;
+  border: 0; background: transparent; cursor: grab; touch-action: none;
+}
+.halte-sheet-handle-grip { display: block; width: 36px; height: 4px; margin: 0 auto; border-radius: 2px; background: var(--color-neutral-200); }
+.halte-sheet-title { font-size: var(--font-size-lg); font-weight: 800; margin: 4px 0 0; }
 /* v1.9.2 (L1, #13) — KOREKSI rencana: prefix class MapLibre adalah
    `maplibregl-`, BUKAN `maplibre-` (terbukti probe: canvas memakai
    class `maplibregl-canvas`; selector lama tidak cocok dengan apa pun,
