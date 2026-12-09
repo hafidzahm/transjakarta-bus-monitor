@@ -473,11 +473,18 @@ body {
 @media (max-width: 700px) { .embedded-map .live-map { height: 260px; } }
 /* v1.10.14 (issue #54, Opsi B) — layout Halte: peta full + bottom
    sheet. Tinggi peta dari variabel --halte-map-h (inline di
-   .halte-sheet-map, "50vh" atau "240px" atau px live saat drag),
-   dijepit 320–520 px; hanya layout B yang kena (peta Koridor/Rute
-   tetap 320/260 px di atas). Sheet menumpang 24 px ke atas peta. */
+   .halte-sheet-map, "50vh" atau "240px" atau px live saat drag).
+   PENYIMPANGAN dari plan Job 1: TANPA min-height 320 px di sini —
+   jepit bawah posisi "peta" (320 px) sudah dimiliki
+   halteSheetMapHeightPx() di lib/halteSheet.ts, sedangkan posisi
+   "daftar" memang 240 px (HALTE_SHEET_LIST_HEIGHT_PX); min-height
+   320 px di CSS akan menjepit snap 240 px naik ke 320 px (tertangkap
+   Playwright B2/B3 — jsdom tidak bisa menangkapnya karena tanpa
+   layout). max-height 520 px tetap sebagai pengaman. Hanya layout B
+   yang kena (peta Koridor/Rute tetap 320/260 px di atas). Sheet
+   menumpang 24 px ke atas peta. */
 .halte-sheet-map { position: relative; }
-.halte-sheet-map .embedded-map .live-map { height: var(--halte-map-h, 50vh); min-height: 320px; max-height: 520px; }
+.halte-sheet-map .embedded-map .live-map { height: var(--halte-map-h, 50vh); max-height: 520px; }
 /* Kartu header mengambang di atas peta: wadah pointer-events none
    supaya geser peta tetap jalan di sekeliling kartu; kartunya sendiri
    bisa diklik. right 64px menyisakan ruang kontrol zoom MapLibre
@@ -532,6 +539,18 @@ body {
 .bus-map-marker-arrow { display: inline-block; font-size: 10px; transition: transform 300ms linear; }
 .bus-map-marker-sel { outline: 3px solid var(--color-accent); }
 .live-map-actions { align-items: center; }
+/* v1.10.14 (issue #54, D10) — tombol "Pusatkan" mengambang di peta
+   tertanam: bulat 44 px, kanan bawah (40 px dari bawah supaya tidak
+   menutupi atribusi MapLibre), z-index 5 di bawah popup (z-index 10)
+   — tombol juga disembunyikan JSX saat popup terbuka. */
+.live-map-recenter {
+  position: absolute; right: 12px; bottom: 40px; z-index: 5;
+  width: 44px; height: 44px; border-radius: 50%;
+  background: var(--color-surface); color: var(--color-neutral-900);
+  border: 1px solid var(--color-neutral-200); box-shadow: var(--elevation-1);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 20px; cursor: pointer;
+}
 .live-map-count { flex: 1; }
 .live-map-legend { display: flex; flex-wrap: wrap; gap: 12px; margin: var(--space-xs) 0; }
 .live-map-legend-bus { color: var(--color-primary); font-weight: 700; }

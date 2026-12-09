@@ -9,6 +9,12 @@
 // "Jadikan patokan" (diuji di sini), label "Pusatkan ke Koridor N".
 // Scope "route" (issue #4) sama seperti koridor dengan patokan semu
 // "Rute {kode}".
+// v1.10.14 (issue #54, D10) — peta tertanam: "Pusatkan" kini tombol
+// bulat mengambang (.live-map-recenter, aria-label "Pusatkan ke ..."),
+// bukan tombol baris berteks; baris lama hanya di scope "all".
+// Sembunyi saat popup bus/halte terbuka — itu TIDAK bisa diuji di
+// jsdom (popup dibuka dari klik marker MapLibre yang tak ada di
+// jsdom); diuji Playwright B8.
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { LiveMap } from "./LiveMap";
@@ -75,7 +81,14 @@ describe("LiveMap scope refStop (v1.8.0)", () => {
   it("mode patokan: tanpa tombol Lokasi saya, tanpa entri legenda Lokasi saya", () => {
     const { container } = renderMap("refStop");
     expect(screen.queryByText("Lokasi saya")).toBeNull();
-    expect(screen.getByText("Pusatkan ke Mampang Prapatan")).toBeTruthy();
+    // v1.10.14: "Pusatkan" kini tombol bulat mengambang (aria-label),
+    // bukan tombol baris berteks; baris aksi lama tidak ada.
+    const recenter = screen.getByRole("button", { name: "Pusatkan ke Mampang Prapatan" });
+    expect(recenter).toBeTruthy();
+    expect(container.querySelector(".live-map-recenter")).toBe(recenter);
+    expect(container.querySelector(".live-map-actions")).toBeNull();
+    // Klik tanpa peta (jsdom) = no-op, bukan crash.
+    fireEvent.click(recenter);
     expect(container.querySelector(".embedded-map")).toBeTruthy();
     // v1.9.6 (#22): baris jumlah "X bus · Y halte di peta" dihapus.
     expect(screen.queryByText(/halte di peta/)).toBeNull();
@@ -87,6 +100,11 @@ describe("LiveMap scope refStop (v1.8.0)", () => {
     // tombol + entri legenda).
     expect(screen.getByRole("button", { name: "Lokasi saya" })).toBeTruthy();
     expect(screen.getAllByText("Lokasi saya")).toHaveLength(1);
+    // v1.10.14: scope "all" tetap memakai baris tombol lama
+    // ("Pusatkan ke ..." berteks), tanpa tombol mengambang.
+    expect(screen.getByText("Pusatkan ke Mampang Prapatan")).toBeTruthy();
+    expect(container.querySelector(".live-map-actions")).toBeTruthy();
+    expect(container.querySelector(".live-map-recenter")).toBeNull();
     expect(container.querySelector(".embedded-map")).toBeNull();
   });
 });
@@ -95,7 +113,11 @@ describe("LiveMap scope corridor (v1.9.0)", () => {
   it("mode koridor: tanpa Lokasi saya, label Koridor 6, wrapper ringkas", () => {
     const { container } = renderMap("corridor");
     expect(screen.queryByText("Lokasi saya")).toBeNull();
-    expect(screen.getByText("Pusatkan ke Koridor 6")).toBeTruthy();
+    // v1.10.14: label "Pusatkan ke Koridor 6" kini aria-label tombol
+    // bulat mengambang, bukan teks tombol baris.
+    expect(screen.getByRole("button", { name: "Pusatkan ke Koridor 6" })).toBeTruthy();
+    expect(container.querySelector(".live-map-recenter")).toBeTruthy();
+    expect(container.querySelector(".live-map-actions")).toBeNull();
     expect(screen.queryByText(/Patokan:/)).toBeNull();
     expect(container.querySelector(".embedded-map")).toBeTruthy();
     // v1.9.6 (#22): baris jumlah "X bus · Y halte di peta" dihapus.
@@ -109,7 +131,11 @@ describe("LiveMap scope route (v1.9.0, issue #4)", () => {
   it("mode rute: tanpa Lokasi saya, label Rute 6K, wrapper ringkas", () => {
     const { container } = renderMap("route");
     expect(screen.queryByText("Lokasi saya")).toBeNull();
-    expect(screen.getByText("Pusatkan ke Rute 6K")).toBeTruthy();
+    // v1.10.14: label "Pusatkan ke Rute 6K" kini aria-label tombol
+    // bulat mengambang, bukan teks tombol baris.
+    expect(screen.getByRole("button", { name: "Pusatkan ke Rute 6K" })).toBeTruthy();
+    expect(container.querySelector(".live-map-recenter")).toBeTruthy();
+    expect(container.querySelector(".live-map-actions")).toBeNull();
     expect(screen.queryByText(/Patokan:/)).toBeNull();
     expect(container.querySelector(".embedded-map")).toBeTruthy();
     // v1.9.6 (#22): baris jumlah "X bus · Y halte di peta" dihapus.

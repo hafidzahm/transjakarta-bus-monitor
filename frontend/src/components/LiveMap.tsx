@@ -751,11 +751,15 @@ export function LiveMap({
           .
         </p>
       )}
-      <div className="btn-row live-map-actions">
-        <button type="button" className="btn" onClick={centerOnRef}>
-          Pusatkan ke {refStop.name}
-        </button>
-        {scope === "all" && (
+      {/* v1.10.14 (issue #54, D10) — peta tertanam (scope != "all"):
+          tombol "Pusatkan" bulat mengambang di kanan bawah kanvas,
+          sembunyi saat popup bus/halte terbuka. Peta dev (scope
+          "all") tetap memakai baris tombol lama di bawah kanvas. */}
+      {scope === "all" && (
+        <div className="btn-row live-map-actions">
+          <button type="button" className="btn" onClick={centerOnRef}>
+            Pusatkan ke {refStop.name}
+          </button>
           <button
             type="button"
             className={follow ? "btn btn-primary" : "btn"}
@@ -765,8 +769,19 @@ export function LiveMap({
           >
             <span aria-hidden="true">📍</span> {myLocLabel}
           </button>
-        )}
-      </div>
+        </div>
+      )}
+      {scope !== "all" && !selBus && !selStop && (
+        <button
+          type="button"
+          className="live-map-recenter"
+          aria-label={`Pusatkan ke ${refStop.name}`}
+          title={`Pusatkan ke ${refStop.name}`}
+          onClick={centerOnRef}
+        >
+          <span aria-hidden="true">◎</span>
+        </button>
+      )}
       {myLoc.error && (
         <p className="small live-map-error" role="alert">
           Lokasi saya: {myLoc.error}
