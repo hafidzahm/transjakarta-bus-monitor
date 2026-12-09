@@ -38,16 +38,15 @@ describe("BusList (tampilan kartu default)", () => {
     expect(screen.getByText("ETA server (dari pesan live)")).toBeInTheDocument();
   });
 
-  it("v1.2.3: halte disusun 2 baris (saat ini -> / berikut), sumber ETA di kolom kanan bawah", () => {
+  it("v1.10.14 (Q3): halte disusun 1 baris (saat ini -> berikut), sumber ETA di kolom kanan bawah", () => {
     const { container } = render(
       <BusList rows={[bus({})]} emptyState={false} refStop={REF} now={NOW} stopListType={() => undefined} />,
     );
     const rows = container.querySelectorAll(".bus-card-stop-row");
-    expect(rows.length).toBe(2);
+    expect(rows.length).toBe(1);
     expect(rows[0].textContent).toContain("Duren Tiga");
     expect(rows[0].textContent).toContain("→");
-    expect(rows[1].textContent).toContain("Underpass Kuningan");
-    expect(rows[1].textContent).not.toContain("→");
+    expect(rows[0].textContent).toContain("Underpass Kuningan");
     // Chip arah ada di kolom kiri (di dalam .bus-card-left), bukan di bawah baris atas.
     expect(container.querySelector(".bus-card-left .bus-card-dir")?.textContent).toBe("Blok M Jalur 2");
     // Sumber ETA ada di baris bawah, bukan di dalam kolom ETA atas.
@@ -82,6 +81,75 @@ describe("BusList (tampilan kartu default)", () => {
     );
     expect(screen.getByText("Sekarang")).toBeInTheDocument();
     expect(screen.queryByText("0 min")).not.toBeInTheDocument();
+  });
+
+  it("v1.10.14 (Q4): kartu 'Sekarang' menampilkan baris freshness sumber ETA", () => {
+    render(
+      <BusList
+        rows={[bus({ etaByParent: { H00123P: 0 } })]}
+        emptyState={false}
+        refStop={REF}
+        now={NOW}
+        stopListType={() => undefined}
+      />,
+    );
+    expect(screen.getByText("Sekarang")).toBeInTheDocument();
+    // Pesan segar (tsMs == now): sumber tampil apa adanya, tanpa umur.
+    expect(screen.getByText("ETA server (dari pesan live)")).toBeInTheDocument();
+  });
+
+  it("v1.10.14 (Q4): kartu 'Sekarang' basi menampilkan umur data di baris freshness", () => {
+    render(
+      <BusList
+        rows={[bus({ etaByParent: { H00123P: 0 }, tsMs: NOW - 40_000 })]}
+        emptyState={false}
+        refStop={REF}
+        now={NOW}
+        stopListType={() => undefined}
+      />,
+    );
+    expect(screen.getByText("Sekarang")).toBeInTheDocument();
+    expect(screen.getByText("ETA server (dari pesan live) · 40 detik lalu")).toBeInTheDocument();
+  });
+
+  it("v1.10.14 (Q4): mode rute — kartu 'Sekarang' (ETA server ke halte berikut) juga dapat baris freshness", () => {
+    render(
+      <BusList
+        rows={[bus({ etaByParent: { B02140P: 0 } })]}
+        emptyState={false}
+        refStop={REF}
+        now={NOW}
+        stopListType={() => undefined}
+        routeMode={true}
+      />,
+    );
+    expect(screen.getByText("Sekarang")).toBeInTheDocument();
+    expect(screen.getByText("ETA server (dari pesan live)")).toBeInTheDocument();
+  });
+
+  it("v1.10.14 (Q3): tanpa halte sebelum tetap 'menuju {berikut}'; tanpa keduanya tetap '-'", () => {
+    const { container, rerender } = render(
+      <BusList
+        rows={[bus({ prevStop: null })]}
+        emptyState={false}
+        refStop={REF}
+        now={NOW}
+        stopListType={() => undefined}
+      />,
+    );
+    const row = container.querySelector(".bus-card-stop-row");
+    expect(row?.textContent).toContain("menuju");
+    expect(row?.textContent).toContain("Underpass Kuningan");
+    rerender(
+      <BusList
+        rows={[bus({ prevStop: null, nextStop: null })]}
+        emptyState={false}
+        refStop={REF}
+        now={NOW}
+        stopListType={() => undefined}
+      />,
+    );
+    expect(container.querySelector(".bus-card-stop-row")?.textContent).toBe("-");
   });
 
   it("state kosong menampilkan pesan tidak ada bus (bukan tabel kosong)", () => {
