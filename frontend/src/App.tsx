@@ -2216,23 +2216,27 @@ export function App() {
                 />
                 <div className="halte-map-header-wrap">
                   <div className="halte-map-header">
-                    <h2>{refStop.name}</h2>
-                    <span className="halte-map-header-code">{refStop.code}</span>
-                    <button
-                      type="button"
-                      className="conn-dot"
-                      aria-expanded={connInfoOpen}
-                      aria-label={connInfoOpen ? "Sembunyikan info koneksi" : "Tampilkan info koneksi"}
-                      title={connected ? "Tersambung live" : "Tidak tersambung"}
-                      onClick={toggleConnInfo}
-                    >
-                      <span
-                        className="conn-dot-visual"
-                        style={{ backgroundColor: connected ? "var(--color-live)" : "var(--color-stale)" }}
-                        aria-hidden="true"
-                      />
-                    </button>
-                    <span className="halte-map-header-label">{connected ? "Live" : "Tidak tersambung"}</span>
+                    <div className="halte-map-header-name">
+                      <h2>{refStop.name}</h2>
+                    </div>
+                    <div className="halte-map-header-status">
+                      <span className="halte-map-header-code">{refStop.code}</span>
+                      <button
+                        type="button"
+                        className="conn-dot"
+                        aria-expanded={connInfoOpen}
+                        aria-label={connInfoOpen ? "Sembunyikan info koneksi" : "Tampilkan info koneksi"}
+                        title={connected ? "Tersambung live" : "Tidak tersambung"}
+                        onClick={toggleConnInfo}
+                      >
+                        <span
+                          className="conn-dot-visual"
+                          style={{ backgroundColor: connected ? "var(--color-live)" : "var(--color-stale)" }}
+                          aria-hidden="true"
+                        />
+                      </button>
+                      <span className="halte-map-header-label">{connected ? "Live" : "Tidak tersambung"}</span>
+                    </div>
                   </div>
                 </div>
                 <section className="halte-sheet" aria-label={`Daftar bus menuju ${refStop.name}`}>
