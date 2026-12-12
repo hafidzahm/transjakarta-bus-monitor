@@ -175,6 +175,43 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     unmount();
   });
 
+  it("v1.10.16 — sheet Halte filter Semua rute maksimal 10 bus; filter rute tertentu semua tampil", async () => {
+    const { unmount } = render(<App />);
+    expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
+    const connectMock = (mqtt as any).connect;
+    await vi.waitFor(() => expect(connectMock).toHaveBeenCalled());
+    const client = connectMock.mock.results[0].value;
+    onHandler(client, "connect")();
+    for (let i = 1; i <= 12; i++) {
+      const body = `BMP-2403${String(i).padStart(2, "0")}`;
+      onHandler(client, "message")(
+        `/mobile_armada/0021-0020/${body}`,
+        Buffer.from(
+          JSON.stringify({
+            bus_body_no: body,
+            route_code: "7B",
+            snap_latitude: -6.24,
+            snap_longitude: 106.82,
+            next_stops: "H00123P-Mampang Prapatan",
+            eta_by_parent_stop_id: { H00123P: i },
+            stops: [{ a: 1 }],
+            timestamp: Math.floor(Date.now() / 1000),
+          }),
+        ),
+      );
+    }
+    await vi.waitFor(
+      () => expect(document.querySelectorAll(".halte-sheet .bus-card")).toHaveLength(10),
+      { timeout: 5000 },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Filter rute 7B" }));
+    await vi.waitFor(
+      () => expect(document.querySelectorAll(".halte-sheet .bus-card")).toHaveLength(12),
+      { timeout: 5000 },
+    );
+    unmount();
+  });
+
   it("v1.10.14 — mode Rute: Filter tetap di section panel (bukan di sheet); sheet tidak ada", async () => {
     render(<App />);
     expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
