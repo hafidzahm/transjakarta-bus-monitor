@@ -15,6 +15,7 @@ import {
   mergeStopsIntoList,
   normalizeV2Stop,
   reconnectDelayMs,
+  refDisplay,
   routeBannerFromData,
   routeInfoFromData,
   terminiForRoute,
@@ -326,6 +327,14 @@ export function App() {
   const cardIndexRef = useRef(cardIndex);
   cardIndexRef.current = cardIndex;
   const tabSwipeStartXRef = useRef<number | null>(null);
+  // v1.10.16 (issue #58) — kartu header peta Halte adalah pemicu
+  // pencarian halte: ketuk kartu -> RefSearch (autoFocus); pilih
+  // halte/Escape -> kembali ke kartu nama. Dot koneksi tetap tombol
+  // info (stopPropagation, tidak membuka pencarian).
+  const [headerSearchOpen, setHeaderSearchOpen] = useState(false);
+  useEffect(() => {
+    if (headerSearchOpen) document.getElementById("refSearch")?.focus();
+  }, [headerSearchOpen]);
   const [selectedRouteCode, setSelectedRouteCode] = useState<string | null>(() => {
     try {
       return localStorage.getItem("tjSelectedRoute") || null;
@@ -2007,14 +2016,20 @@ export function App() {
             terbuka (di bawah). */}
         {/* v1.10.16 (issue #58) — carousel kartu pencarian diganti tab
             bar bawah tetap. Panel ini kini wadah pencarian/pemilih per
-            tab (Rute/Koridor/Rencana; RefSearch Halte sementara di sini,
-            pindah ke kartu header peta di Job 4). Keempat layar tetap
+            tab (Rute/Koridor/Rencana; pencarian Halte mode daftar ada
+            di kartu header peta). Layar-layar tetap
             ter-mount (yang non-aktif hidden) supaya state form/input
             tidak hilang saat pindah tab, sama seperti slide carousel
-            dulu yang semua ter-mount. Detail Rencana
+            dulu yang semua ter-mount. Panel disembunyikan di mode Halte
+            Daftar (tanpa card atas; tetap ter-mount demi state
+            Rencana). Detail Rencana
             terbuka = tab bar nonaktif (di bawah), pengguna tidak bisa
             keluar dari Detail. */}
-        <section className="panel" aria-label="Pencarian">
+        <section className="panel" aria-label="Pencarian" hidden={isHalteListMode}>
+          {/* Pencarian halte di panel hanya untuk mode Halte non-daftar
+              (tabel/peta Mode developer); mode daftar memakai pencarian
+              di kartu header peta (v1.10.16). */}
+          {!isHalteListMode && (
           <div className="tab-screen" hidden={cardIndex !== 0}>
             <RefSearch
               stopList={stopList}
@@ -2026,6 +2041,7 @@ export function App() {
               showServerSearchButton={false}
             />
           </div>
+          )}
           <div className="tab-screen" hidden={cardIndex !== 1}>
             <RouteSearch routes={routeList} selected={selectedRoute} onSelect={selectRoute} routesSource={routeListSource} />
           </div>
@@ -2246,29 +2262,79 @@ export function App() {
                   onMakeRef={setRef}
                 />
                 <div className="halte-map-header-wrap">
-                  <div className="halte-map-header">
-                    <div className="halte-map-header-name">
-                      <h2>{refStop.name}</h2>
+                  {headerSearchOpen ? (
+                    <div
+                      className="halte-map-header halte-map-header-search"
+                      onKeyDownCapture={(e) => {
+                        if (e.key === "Escape") setHeaderSearchOpen(false);
+                      }}
+                      onBlur={(e) => {
+                        if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+                        const input = e.currentTarget.querySelector("input");
+                        // Tutup hanya bila kolom kosong / sudah kembali ke
+                        // tampilan patokan (perilaku revert RefSearch);
+                        // ketikan yang belum diterapkan tidak dipaksa tutup.
+                        if (!input?.value || input.value === refDisplay(refStop)) setHeaderSearchOpen(false);
+                      }}
+                    >
+                      <RefSearch
+                        stopList={stopList}
+                        refStop={{ code: refStop.code, name: refStop.name, lat: refStop.lat, lon: refStop.lon, routes: refStop.routes, type: refStop.type }}
+                        onSelect={(stop) => {
+                          setRef(stop);
+                          setHeaderSearchOpen(false);
+                        }}
+                        onLookupCode={lookupCode}
+                        onServerSearch={serverSearch}
+                        serverSearching={serverSearching}
+                        showServerSearchButton={false}
+                      />
                     </div>
-                    <div className="halte-map-header-status">
-                      <span className="halte-map-header-code">{refStop.code}</span>
-                      <button
-                        type="button"
-                        className="conn-dot"
-                        aria-expanded={connInfoOpen}
-                        aria-label={connInfoOpen ? "Sembunyikan info koneksi" : "Tampilkan info koneksi"}
-                        title={connected ? "Tersambung live" : "Tidak tersambung"}
-                        onClick={toggleConnInfo}
-                      >
-                        <span
-                          className="conn-dot-visual"
-                          style={{ backgroundColor: connected ? "var(--color-live)" : "var(--color-stale)" }}
-                          aria-hidden="true"
-                        />
-                      </button>
-                      <span className="halte-map-header-label">{connected ? "Live" : "Tidak tersambung"}</span>
+                  ) : (
+                    <div
+                      className="halte-map-header"
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`Cari halte, patokan sekarang ${refStop.name}`}
+                      onClick={() => setHeaderSearchOpen(true)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          setHeaderSearchOpen(true);
+                        }
+                      }}
+                    >
+                      <div className="halte-map-header-name">
+                        <h2>{refStop.name}</h2>
+                        <span className="halte-map-header-search-icon" aria-hidden="true">
+                          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                            <circle cx="11" cy="11" r="7" />
+                            <path d="m20 20-3.8-3.8" />
+                          </svg>
+                        </span>
+                      </div>
+                      <div className="halte-map-header-status">
+                        <button
+                          type="button"
+                          className="conn-dot"
+                          aria-expanded={connInfoOpen}
+                          aria-label={connInfoOpen ? "Sembunyikan info koneksi" : "Tampilkan info koneksi"}
+                          title={connected ? "Tersambung live" : "Tidak tersambung"}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleConnInfo();
+                          }}
+                        >
+                          <span
+                            className="conn-dot-visual"
+                            style={{ backgroundColor: connected ? "var(--color-live)" : "var(--color-stale)" }}
+                            aria-hidden="true"
+                          />
+                        </button>
+                        <span className="halte-map-header-label">{connected ? "Live" : "Tidak tersambung"}</span>
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
                 <section className="halte-sheet" aria-label={`Daftar bus menuju ${refStop.name}`}>
                   <button

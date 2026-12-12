@@ -525,7 +525,7 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     const wrap = document.querySelector(".halte-sheet-map") as HTMLElement;
     expect(wrap).not.toBeNull();
     expect(wrap.style.getPropertyValue("--halte-map-h")).toBe("50vh");
-    // Kartu overlay 2 baris (v1.10.15): baris 1 nama, baris 2 chip + dot + label.
+    // Kartu overlay 2 baris: baris 1 nama + ikon cari, baris 2 dot + label (chip kode dihapus v1.10.16).
     const header = document.querySelector(".halte-map-header") as HTMLElement;
     expect(header).not.toBeNull();
     const nameRow = header.querySelector(".halte-map-header-name") as HTMLElement;
@@ -533,7 +533,8 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     expect(nameRow).not.toBeNull();
     expect(statusRow).not.toBeNull();
     expect(nameRow.querySelector("h2")?.textContent).toBe("Mampang Prapatan");
-    expect(statusRow.textContent).toContain("H00123P");
+    expect(header.textContent).not.toContain("H00123P");
+    expect(nameRow.querySelector(".halte-map-header-search-icon")).not.toBeNull();
     expect(statusRow.querySelector(".conn-dot")).not.toBeNull();
     // State putus (default di jsdom, tanpa MQTT): label "Tidak tersambung".
     expect(statusRow.textContent).toContain("Tidak tersambung");
@@ -556,15 +557,27 @@ describe("App smoke (mqtt + BE di-mock)", () => {
   it("v1.10.15 (issue #56) — nama halte panjang tampil utuh di baris 1 overlay (bukan runtuh)", async () => {
     render(<App />);
     expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
-    // Ganti patokan lewat pencarian lokal (debounce 1 detik).
-    const input = document.querySelector("#refSearch") as HTMLInputElement;
+    // v1.10.16 — pencarian dibuka dari kartu header (card atas hilang);
+    // Escape menutup tanpa mengganti patokan.
+    fireEvent.click(screen.getByRole("button", { name: /Cari halte, patokan sekarang Mampang Prapatan/ }));
+    let input = document.querySelector("#refSearch") as HTMLInputElement;
+    expect(input).not.toBeNull();
+    expect(document.activeElement).toBe(input);
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(document.querySelector("#refSearch")).toBeNull();
+    expect(document.querySelector(".halte-map-header-name h2")?.textContent).toBe("Mampang Prapatan");
+    // Buka lagi, ganti patokan lewat pencarian lokal (debounce 1 detik).
+    fireEvent.click(screen.getByRole("button", { name: /Cari halte, patokan sekarang Mampang Prapatan/ }));
+    input = document.querySelector("#refSearch") as HTMLInputElement;
     fireEvent.focus(input);
     fireEvent.change(input, { target: { value: "Lintas Atas" } });
     const option = await screen.findByRole("option", { name: /Lintas Atas Kuningan Mampang/ }, { timeout: 5000 });
     fireEvent.mouseDown(option);
     const header = document.querySelector(".halte-map-header") as HTMLElement;
     expect(header.querySelector(".halte-map-header-name h2")?.textContent).toBe("Lintas Atas Kuningan Mampang");
-    expect(header.querySelector(".halte-map-header-status")?.textContent).toContain("B02140P");
+    expect(header.textContent).not.toContain("B02140P");
+    // Pencarian tertutup setelah memilih halte.
+    expect(document.querySelector("#refSearch")).toBeNull();
   });
 
   it("v1.10.14 — ketuk handle: peta 50vh -> 240 px, tersimpan tjHalteSheet; ketuk lagi kembali", async () => {
