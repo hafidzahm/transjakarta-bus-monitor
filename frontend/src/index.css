@@ -508,11 +508,13 @@ body {
    "daftar" memang 240 px (HALTE_SHEET_LIST_HEIGHT_PX); min-height
    320 px di CSS akan menjepit snap 240 px naik ke 320 px (tertangkap
    Playwright B2/B3 — jsdom tidak bisa menangkapnya karena tanpa
-   layout). max-height 520 px tetap sebagai pengaman. Hanya layout B
+   layout). v1.10.16: max-height 520 px DIHAPUS — posisi rebah
+   (peta 72% area konten) memang di atas 520 px di layar tinggi;
+   tinggi kini sepenuhnya dari stop JS (lib/halteSheet.ts). Hanya layout B
    yang kena (peta Koridor/Rute tetap 320/260 px di atas). Sheet
    menumpang 24 px ke atas peta. */
 .halte-sheet-map { position: relative; }
-.halte-sheet-map .embedded-map .live-map { height: var(--halte-map-h, 50vh); max-height: 520px; }
+.halte-sheet-map .embedded-map .live-map { height: var(--halte-map-h, 50vh); }
 /* Kartu header mengambang di atas peta: wadah pointer-events none
    supaya geser peta tetap jalan di sekeliling kartu; kartunya sendiri
    bisa diklik. right 64px menyisakan ruang kontrol zoom MapLibre

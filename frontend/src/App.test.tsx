@@ -527,7 +527,7 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
     const wrap = document.querySelector(".halte-sheet-map") as HTMLElement;
     expect(wrap).not.toBeNull();
-    expect(wrap.style.getPropertyValue("--halte-map-h")).toBe("50vh");
+    expect(wrap.style.getPropertyValue("--halte-map-h")).toBe("352px");
     // Kartu overlay 2 baris: baris 1 nama + ikon cari, baris 2 dot + label (chip kode dihapus v1.10.16).
     const header = document.querySelector(".halte-map-header") as HTMLElement;
     expect(header).not.toBeNull();
@@ -550,7 +550,7 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     expect(nameRow.querySelector("h2")?.textContent).toBe("Mampang Prapatan");
     // Sheet: handle + baris chip (tanpa judul/subjudul) + peta tetap dirender.
     expect(document.querySelector(".halte-sheet")).not.toBeNull();
-    expect(screen.getByRole("button", { name: "Perbesar daftar" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Pindah sheet ke daftar" })).toBeInTheDocument();
     expect(screen.queryByText("Bus Menuju Mampang Prapatan")).toBeNull();
     expect(document.querySelector("section#bus-table .live-map-wrap")).not.toBeNull();
     // Baris judul lama tidak ada lagi di mode Halte.
@@ -583,28 +583,35 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     expect(document.querySelector("#refSearch")).toBeNull();
   });
 
-  it("v1.10.14 — ketuk handle: peta 50vh -> 240 px, tersimpan tjHalteSheet; ketuk lagi kembali", async () => {
+  it("v1.10.16 — ketuk handle bersiklus map -> list -> full -> collapsed -> map, tersimpan tjHalteSheet", async () => {
     localStorage.removeItem("tjHalteSheet");
     render(<App />);
     expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
     const wrap = document.querySelector(".halte-sheet-map") as HTMLElement;
-    const handle = screen.getByRole("button", { name: "Perbesar daftar" });
-    fireEvent.click(handle);
+    // jsdom innerHeight 768, tab bar fallback 64 -> area konten 704:
+    // stop map 352, list 240, full 130 (15% + 24), collapsed 507 (72%).
+    expect(wrap.style.getPropertyValue("--halte-map-h")).toBe("352px");
+    fireEvent.click(screen.getByRole("button", { name: "Pindah sheet ke daftar" }));
     expect(wrap.style.getPropertyValue("--halte-map-h")).toBe("240px");
     expect(localStorage.getItem("tjHalteSheet")).toBe("list");
-    expect(screen.getByRole("button", { name: "Perbesar peta" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Perbesar peta" }));
-    expect(wrap.style.getPropertyValue("--halte-map-h")).toBe("50vh");
+    fireEvent.click(screen.getByRole("button", { name: "Pindah sheet ke penuh" }));
+    expect(wrap.style.getPropertyValue("--halte-map-h")).toBe("130px");
+    expect(localStorage.getItem("tjHalteSheet")).toBe("full");
+    fireEvent.click(screen.getByRole("button", { name: "Pindah sheet ke rebah" }));
+    expect(wrap.style.getPropertyValue("--halte-map-h")).toBe("507px");
+    expect(localStorage.getItem("tjHalteSheet")).toBe("collapsed");
+    fireEvent.click(screen.getByRole("button", { name: "Pindah sheet ke peta" }));
+    expect(wrap.style.getPropertyValue("--halte-map-h")).toBe("352px");
     expect(localStorage.getItem("tjHalteSheet")).toBe("map");
   });
 
-  it("v1.10.14 — drag handle ke atas: peta mengecil + snap ke 240 px; klik setelah drag tidak toggle", async () => {
+  it("v1.10.16 — drag handle ke atas: snap ke penuh; klik setelah drag tidak bersiklus", async () => {
     localStorage.removeItem("tjHalteSheet");
     render(<App />);
     expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
     const wrap = document.querySelector(".halte-sheet-map") as HTMLElement;
-    const handle = screen.getByRole("button", { name: "Perbesar daftar" });
-    // jsdom innerHeight 768: stop peta 384 px, titik tengah snap 312 px.
+    const handle = screen.getByRole("button", { name: "Pindah sheet ke daftar" });
+    // jsdom: area konten 704, stop map 352; drag -300 px dijepit ke stop full 130.
     // fireEvent.pointerDown TIDAK meneruskan clientY di jsdom ini
     // (handler terpanggil dengan clientY undefined) — pakai MouseEvent
     // bertipe pointerdown yang sampai ke handler React dengan clientY.
@@ -615,22 +622,22 @@ describe("App smoke (mqtt + BE di-mock)", () => {
       handle.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientY: 300 }));
       handle.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, clientY: 300 }));
     });
-    expect(wrap.style.getPropertyValue("--halte-map-h")).toBe("240px");
-    expect(localStorage.getItem("tjHalteSheet")).toBe("list");
+    expect(wrap.style.getPropertyValue("--halte-map-h")).toBe("130px");
+    expect(localStorage.getItem("tjHalteSheet")).toBe("full");
     // Klik yang mengikuti drag (browser nyata mengirim click setelah
-    // pointerup) harus ditekan — posisi tetap "list".
+    // pointerup) harus ditekan — posisi tetap "full".
     fireEvent.click(handle);
-    expect(wrap.style.getPropertyValue("--halte-map-h")).toBe("240px");
-    expect(localStorage.getItem("tjHalteSheet")).toBe("list");
+    expect(wrap.style.getPropertyValue("--halte-map-h")).toBe("130px");
+    expect(localStorage.getItem("tjHalteSheet")).toBe("full");
   });
 
-  it("v1.10.14 — posisi sheet tersimpan pulih setelah render ulang", async () => {
+  it("v1.10.16 — posisi sheet tersimpan pulih setelah render ulang (termasuk nilai lama)", async () => {
     localStorage.setItem("tjHalteSheet", "list");
     render(<App />);
     expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
     const wrap = document.querySelector(".halte-sheet-map") as HTMLElement;
     expect(wrap.style.getPropertyValue("--halte-map-h")).toBe("240px");
-    expect(screen.getByRole("button", { name: "Perbesar peta" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Pindah sheet ke penuh" })).toBeInTheDocument();
   });
 
   it("v1.9.2 (M15, #13) — Detail Bus punya footer: toggle tema dari detail, tetap terang setelah kembali; Mode developer kembali ke daftar dengan panel terbuka", async () => {
