@@ -39,9 +39,10 @@ import { sortRouteRows } from "./lib/routeMode";
 import { routeDisplay, routesFromApi, routesFromSeed, type RouteSearchItem } from "./lib/routes";
 import { useViewport } from "./lib/useViewport";
 import {
-  HALTE_SHEET_LIST_HEIGHT_PX,
   clampHalteSheetDragHeight,
-  halteSheetMapHeightPx,
+  halteSheetStopHeightPx,
+  nextHalteSheetPos,
+  parseHalteSheetPos,
   snapHalteSheetHeight,
   type HalteSheetPos,
 } from "./lib/halteSheet";
@@ -67,7 +68,7 @@ import { CorridorPicker } from "./components/CorridorPicker";
 import { corridorCenter, corridorLong, corridorRouteLines, corridorStops, halteMapLines, halteMapStops } from "./lib/corridors";
 import { resolveInitialView } from "./lib/viewMode";
 import { detailStateOf, goBackEntries, planStateOf, pushHistoryState, pushPlanHistoryState, replaceHistoryState, replacePlanHistoryState } from "./lib/detailHistory";
-import { TabBar, swipeNextIndex } from "./components/TabBar";
+import { TAB_BAR_HEIGHT_PX, TabBar, swipeNextIndex } from "./components/TabBar";
 import {
   enabledPlanRouteCodes,
   isPlanFetchEnabled,
@@ -241,13 +242,14 @@ export function App() {
       return !v;
     });
   };
-  // v1.10.14 (issue #54, Opsi B) — bottom sheet Halte: dua posisi
-  // ("map" = peta 50vh, "list" = peta 240 px), tersimpan di
-  // tjHalteSheet; mengikuti pola kunci yang sudah ada (tjView,
-  // tjFiltersOpen, tjConnInfoOpen).
+  // v1.10.14 (issue #54, Opsi B) — bottom sheet Halte, v1.10.16
+  // (issue #58) empat posisi (collapsed/map/list/full) dari area
+  // konten = viewport - tab bar; tersimpan di tjHalteSheet (nilai
+  // lama "map"/"list" tetap sah). Ketuk handle bersiklus
+  // collapsed -> map -> list -> full.
   const [halteSheet, setHalteSheet] = useState<HalteSheetPos>(() => {
     try {
-      return localStorage.getItem("tjHalteSheet") === "list" ? "list" : "map";
+      return parseHalteSheetPos(localStorage.getItem("tjHalteSheet"));
     } catch {
       return "map";
     }
@@ -263,23 +265,49 @@ export function App() {
       /* abaikan */
     }
   };
-  const halteMapH =
-    halteMapHDrag !== null ? `${halteMapHDrag}px` : halteSheet === "map" ? "50vh" : `${HALTE_SHEET_LIST_HEIGHT_PX}px`;
+  // Area konten untuk stop sheet: viewport dikurangi tab bar (diukur
+  // dari DOM, termasuk safe-area; fallback 64 px). Ukuran viewport
+  // dilacak supaya stop px menghitung ulang saat resize/rotasi.
+  const [viewportH, setViewportH] = useState(() => window.innerHeight);
+  useEffect(() => {
+    const onResize = () => setViewportH(window.innerHeight);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+  const [tabBarH, setTabBarH] = useState(TAB_BAR_HEIGHT_PX);
+  // Dasar kartu header peta (px dari tepi atas peta) untuk guard
+  // posisi "full": diukur dari DOM beneran (nama 2 baris / label
+  // "Tidak tersambung" membuat kartu lebih tinggi).
+  const [halteHeaderBottomPx, setHalteHeaderBottomPx] = useState(0);
+  const halteHeaderWrapRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const tabBar = document.querySelector(".tab-bar") as HTMLElement | null;
+    if (tabBar && tabBar.offsetHeight > 0 && tabBar.offsetHeight !== tabBarH) {
+      setTabBarH(tabBar.offsetHeight);
+    }
+    const wrap = halteHeaderWrapRef.current;
+    if (wrap) {
+      const bottom = wrap.offsetTop + wrap.offsetHeight;
+      if (bottom > 0 && bottom !== halteHeaderBottomPx) setHalteHeaderBottomPx(bottom);
+    }
+  });
+  const halteContentH = Math.max(0, viewportH - tabBarH);
+  const halteStopPx = halteSheetStopHeightPx(halteSheet, halteContentH, halteHeaderBottomPx);
+  const halteMapH = `${halteMapHDrag !== null ? halteMapHDrag : halteStopPx}px`;
   // Drag handle: pointerdown mencatat Y awal + tinggi awal; pointermove
-  // mengubah tinggi live (dijepit 220 px – 72vh); pointerup tanpa
-  // gerakan berarti (<6 px) = ketuk (onClick yang toggle); bila
-  // bergerak = snap ke stop terdekat + simpan. Klik setelah drag
-  // ditekan lewat suppressHandleClickRef supaya tidak toggle ganda.
+  // mengubah tinggi live (dijepit stop full – stop collapsed);
+  // pointerup tanpa gerakan berarti (<6 px) = ketuk (onClick yang
+  // bersiklus); bila bergerak = snap ke stop terdekat + simpan. Klik
+  // setelah drag ditekan lewat suppressHandleClickRef supaya tidak
+  // bersiklus ganda.
   const handleDragRef = useRef<{ startY: number; startH: number; moved: boolean } | null>(null);
   const suppressHandleClickRef = useRef(false);
-  const halteMapHNowPx = () =>
-    halteMapHDrag !== null
-      ? halteMapHDrag
-      : halteSheet === "map"
-        ? halteSheetMapHeightPx(window.innerHeight)
-        : HALTE_SHEET_LIST_HEIGHT_PX;
   const onHandlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
-    handleDragRef.current = { startY: e.clientY, startH: halteMapHNowPx(), moved: false };
+    handleDragRef.current = {
+      startY: e.clientY,
+      startH: halteMapHDrag !== null ? halteMapHDrag : halteStopPx,
+      moved: false,
+    };
     try {
       e.currentTarget.setPointerCapture?.(e.pointerId);
     } catch {
@@ -293,7 +321,9 @@ export function App() {
     if (!d.moved) return;
     // Tarik handle ke ATAS (clientY mengecil) = sheet naik = peta
     // mengecil; tarik ke bawah = peta membesar.
-    setHalteMapHDrag(clampHalteSheetDragHeight(d.startH + (e.clientY - d.startY), window.innerHeight));
+    setHalteMapHDrag(
+      clampHalteSheetDragHeight(d.startH + (e.clientY - d.startY), halteContentH, halteHeaderBottomPx),
+    );
   };
   const onHandlePointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
     const d = handleDragRef.current;
@@ -302,8 +332,9 @@ export function App() {
     suppressHandleClickRef.current = true;
     setHalteSheetPos(
       snapHalteSheetHeight(
-        clampHalteSheetDragHeight(d.startH + (e.clientY - d.startY), window.innerHeight),
-        window.innerHeight,
+        clampHalteSheetDragHeight(d.startH + (e.clientY - d.startY), halteContentH, halteHeaderBottomPx),
+        halteContentH,
+        halteHeaderBottomPx,
       ),
     );
   };
@@ -312,7 +343,7 @@ export function App() {
       suppressHandleClickRef.current = false;
       return;
     }
-    setHalteSheetPos(halteSheet === "map" ? "list" : "map");
+    setHalteSheetPos(nextHalteSheetPos(halteSheet));
   };
   // v1.3.0 — mode rute: kartu pencarian aktif (0 = Halte, 1 = Rute)
   // dan rute terpilih. Kartu default Halte (perilaku lama); rute
@@ -2260,7 +2291,7 @@ export function App() {
                   onSelectBus={openDetail}
                   onMakeRef={setRef}
                 />
-                <div className="halte-map-header-wrap">
+                <div className="halte-map-header-wrap" ref={halteHeaderWrapRef}>
                   {headerSearchOpen ? (
                     <div
                       className="halte-map-header halte-map-header-search"
@@ -2339,8 +2370,15 @@ export function App() {
                   <button
                     type="button"
                     className="halte-sheet-handle"
-                    aria-expanded={halteSheet === "list"}
-                    aria-label={halteSheet === "map" ? "Perbesar daftar" : "Perbesar peta"}
+                    aria-expanded={halteSheet === "list" || halteSheet === "full"}
+                    aria-label={
+                      {
+                        collapsed: "Pindah sheet ke peta",
+                        map: "Pindah sheet ke daftar",
+                        list: "Pindah sheet ke penuh",
+                        full: "Pindah sheet ke rebah",
+                      }[halteSheet]
+                    }
                     onPointerDown={onHandlePointerDown}
                     onPointerMove={onHandlePointerMove}
                     onPointerUp={onHandlePointerUp}
