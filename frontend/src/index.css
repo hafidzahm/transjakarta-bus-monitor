@@ -164,33 +164,14 @@ body {
   margin: var(--space-md) 0;
 }
 
-/* Carousel kartu pencarian v1.3.0: Halte <-> Rute, geser loop.
-   Track flex 2 slide @ 100% lebar, digeser dengan transform; overflow
-   hidden di wadah supaya kartu non-aktif tidak terlihat. Tombol panah
-   dan titik di bawah kartu (bukan di atas daftar bus). */
-.search-carousel { overflow: hidden; }
-/* v1.9.0 — align-items flex-start: slide pendek tidak ikut ketarik
-   setinggi slide tertinggi (kartu Koridor lama dengan 13 chip sempat
-   membuat kartu Halte/Rute ikut tinggi — laporan Abdul 22:10 WIB).
-   Tiap slide setinggi kontennya sendiri; track tetap setinggi slide
-   tertinggi, tapi kartu lain tidak meregang. */
-.search-carousel-track { display: flex; align-items: flex-start; transition: transform 250ms ease-in-out, height 250ms ease-in-out; }
-.search-carousel-slide { flex: 0 0 100%; min-width: 0; }
-/* H6: slide non-aktif (aria-hidden) tidak boleh bisa difokuskan —
-   React 18.3.1 tidak mendukung prop inert, jadi pakai visibility:
-   slide tetap menempati lebar 100% (animasi geser tidak rusak),
-   kontennya keluar dari tab order dan pembaca layar. */
-.search-carousel-slide[aria-hidden="true"] { visibility: hidden; }
-.search-carousel-nav { display: flex; align-items: center; justify-content: center; gap: var(--space-xs); margin-top: var(--space-sm); }
-.search-carousel-dots { display: flex; gap: 8px; }
-.search-carousel-dot { background: none; border: 0; color: var(--color-neutral-700); font-size: 14px; min-width: 32px; min-height: 44px; cursor: pointer; }
-.search-carousel-dot-sel { color: var(--color-neutral-900); }
 /* v1.10.16 (issue #58) — tab bar bawah tetap (menggantikan titik
    carousel): 4 tab ikon+label, aktif pill hijau. Tinggi 64 px +
    safe-area; konten aplikasi diberi padding-bottom setinggi tab bar
    lewat .app-with-tab-bar supaya footer tidak tertutup. */
 [hidden] { display: none !important; }
-.app-with-tab-bar { padding-bottom: calc(var(--space-md) + 64px + env(safe-area-inset-bottom)); }
+html { scroll-padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+/* Spesifisitas ganda: media query .app { padding } di bawah tidak boleh menimpa. */
+.app.app-with-tab-bar { padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
 .tab-bar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
   display: flex; height: calc(64px + env(safe-area-inset-bottom));
