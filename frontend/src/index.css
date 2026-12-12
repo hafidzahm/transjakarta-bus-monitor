@@ -552,8 +552,6 @@ body {
   border: 0; background: transparent; cursor: grab; touch-action: none;
 }
 .halte-sheet-handle-grip { display: block; width: 36px; height: 4px; margin: 0 auto; border-radius: 2px; background: var(--color-neutral-200); }
-.halte-sheet-title { font-size: var(--font-size-lg); font-weight: 800; margin: 4px 0 0; }
-.halte-sheet-subtitle { margin: 2px 0 0; }
 .halte-route-chips-row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
 .halte-route-chips { display: flex; gap: 8px; overflow-x: auto; flex: 1 1 auto; min-width: 0; padding-bottom: 2px; }
 .halte-route-chips .chip { flex-shrink: 0; min-height: 44px; }

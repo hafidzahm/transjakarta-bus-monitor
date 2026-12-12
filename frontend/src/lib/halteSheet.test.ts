@@ -3,7 +3,6 @@ import {
   HALTE_SHEET_LIST_HEIGHT_PX,
   clampHalteSheetDragHeight,
   halteSheetMapHeightPx,
-  halteSheetSubtitle,
   snapHalteSheetHeight,
 } from "./halteSheet";
 
@@ -36,13 +35,4 @@ describe("halteSheet (logika murni bottom sheet, v1.10.14)", () => {
     expect(clampHalteSheetDragHeight(400, 900)).toBe(400);
   });
 
-  it("subjudul: hitungan bus + umur data terbaru", () => {
-    const now = 1_000_000_000_000;
-    const rows = [{ tsMs: now - 18_000 }, { tsMs: now - 5_000 }, { tsMs: now - 30_000 }];
-    expect(halteSheetSubtitle(rows, now, true)).toBe("3 bus · diperbarui 5 detik lalu");
-    expect(halteSheetSubtitle([], now, true)).toBe("Belum ada bus live");
-    expect(halteSheetSubtitle(rows, now, false)).toBe("Tidak tersambung — data terakhir 5 detik lalu");
-    expect(halteSheetSubtitle([], now, false)).toBe("Tidak tersambung — belum ada data");
-    expect(halteSheetSubtitle([{ tsMs: now - 40_000 }], now, true)).toBe("1 bus · diperbarui 40 detik lalu");
-  });
 });
