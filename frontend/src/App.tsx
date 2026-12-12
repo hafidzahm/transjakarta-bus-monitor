@@ -2460,7 +2460,11 @@ export function App() {
                       {!routePanel.banner && !routePanel.info && <div className="small">Tidak ada info rute.</div>}
                     </div>
                   )}
-                  <BusList rows={rows} emptyState={emptyState} refStop={refStop} now={now} stopListType={stopListType} dirText={dirText} routeMode={isRouteMode} onSelect={openDetail} />
+                  {/* v1.10.16 (issue #58) — sheet Halte filter "Semua rute":
+                      maksimal 10 bus pertama (setelah sort+filter yang
+                      sudah ada). Filter rute tertentu tetap semua;
+                      marker peta + daftar mode lain tidak berubah. */}
+                  <BusList rows={filterRoute === "ALL" ? rows.slice(0, 10) : rows} emptyState={emptyState} refStop={refStop} now={now} stopListType={stopListType} dirText={dirText} routeMode={isRouteMode} onSelect={openDetail} />
                 </section>
               </div>
             ) : (
