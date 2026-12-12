@@ -67,7 +67,7 @@ import { CorridorPicker } from "./components/CorridorPicker";
 import { corridorCenter, corridorLong, corridorRouteLines, corridorStops, halteMapLines, halteMapStops } from "./lib/corridors";
 import { resolveInitialView } from "./lib/viewMode";
 import { detailStateOf, goBackEntries, planStateOf, pushHistoryState, pushPlanHistoryState, replaceHistoryState, replacePlanHistoryState } from "./lib/detailHistory";
-import { SearchCarousel } from "./components/SearchCarousel";
+import { TabBar, swipeNextIndex } from "./components/TabBar";
 import {
   enabledPlanRouteCodes,
   isPlanFetchEnabled,
@@ -325,6 +325,7 @@ export function App() {
   // saat ini tanpa masuk ke deps-nya).
   const cardIndexRef = useRef(cardIndex);
   cardIndexRef.current = cardIndex;
+  const tabSwipeStartXRef = useRef<number | null>(null);
   const [selectedRouteCode, setSelectedRouteCode] = useState<string | null>(() => {
     try {
       return localStorage.getItem("tjSelectedRoute") || null;
@@ -1836,6 +1837,32 @@ export function App() {
     }
   }
 
+  // v1.10.16 (issue #58) — geser ganti tab (loop, ambang 50 px,
+  // perilaku sama seperti carousel dulu) HANYA di luar peta: sheet
+  // Halte + konten non-peta tab lain. Gestur peta (pan/zoom LiveMap),
+  // handle sheet (drag vertikal), baris chip + tabel (scroll
+  // horizontal), dan elemen interaktif tidak pernah mengganti tab.
+  const onMainTouchStart = (e: React.TouchEvent) => {
+    const target = e.target as HTMLElement;
+    if (
+      detailPlanIdRef.current ||
+      target.closest(
+        ".live-map-wrap, .embedded-map, .halte-sheet-handle, .halte-route-chips, .table-wrap, input, select, textarea, button, a, [contenteditable]",
+      )
+    ) {
+      tabSwipeStartXRef.current = null;
+      return;
+    }
+    tabSwipeStartXRef.current = e.touches[0]?.clientX ?? null;
+  };
+  const onMainTouchEnd = (e: React.TouchEvent) => {
+    const startX = tabSwipeStartXRef.current;
+    tabSwipeStartXRef.current = null;
+    if (detailPlanIdRef.current || startX === null) return;
+    const endX = e.changedTouches[0]?.clientX ?? startX;
+    setCardIndex(swipeNextIndex(cardIndexRef.current, 4, endX - startX));
+  };
+
   // v1.10.14 (issue #54, Opsi B) — kontainer info koneksi dipakai di
   // dua tempat yang saling lepas: di dalam sheet (mode Halte Daftar)
   // dan di bawah judul lama (mode lain). Hanya satu yang ter-mount.
@@ -1953,7 +1980,7 @@ export function App() {
   );
 
   return (
-    <div className="app" data-theme={theme}>
+    <div className="app app-with-tab-bar" data-theme={theme}>
       <a className="skip-link" href="#bus-table">
         Lewati ke tabel bus
       </a>
@@ -1967,7 +1994,7 @@ export function App() {
         <h1>Monitor Bus TJ — Live</h1>
         <p className="subtitle">Data live dari MQTT Transjakarta · Estimasi selalu berlabel sumber</p>
       </div>
-      <main>
+      <main onTouchStart={onMainTouchStart} onTouchEnd={onMainTouchEnd}>
         {/* v1.10.3 (issue #31) — Rencana KEMBALI jadi slide carousel
             ke-4 (Halte/Rute/Koridor/Rencana); konten Rencana (daftar
             kartu + form + Detail) adalah anak ke-4 carousel. Panel
@@ -1978,17 +2005,17 @@ export function App() {
             (prop disabled) supaya pengguna tidak bisa geser keluar
             dari Detail. Daftar bus tetap disembunyikan saat Detail
             terbuka (di bawah). */}
+        {/* v1.10.16 (issue #58) — carousel kartu pencarian diganti tab
+            bar bawah tetap. Panel ini kini wadah pencarian/pemilih per
+            tab (Rute/Koridor/Rencana; RefSearch Halte sementara di sini,
+            pindah ke kartu header peta di Job 4). Keempat layar tetap
+            ter-mount (yang non-aktif hidden) supaya state form/input
+            tidak hilang saat pindah tab, sama seperti slide carousel
+            dulu yang semua ter-mount. Detail Rencana
+            terbuka = tab bar nonaktif (di bawah), pengguna tidak bisa
+            keluar dari Detail. */}
         <section className="panel" aria-label="Pencarian">
-          {/* v1.3.0 — carousel kartu pencarian (Halte <-> Rute, geser
-              loop, keputusan Abdul 20:47 WIB). Kartu Halte = yang ada
-              sekarang (tidak berubah); kartu Rute = pencarian rute.
-              Mode daftar mengikuti kartu aktif: Halte = mode halte,
-              Rute = mode rute (daftar kosong sampai rute dipilih).
-              v1.9.0 — kartu ketiga Koridor: pemilih koridor 1–13,
-              di bawahnya peta live koridor yang dipilih (rute utama).
-              v1.10.3 — kartu keempat Rencana: daftar kartu rencana
-              + form + Detail Rencana (PlanSlide). */}
-          <SearchCarousel index={cardIndex} onChange={setCardIndex} labels={["Halte", "Rute", "Koridor", "Rencana"]} disabled={!!detailPlanId}>
+          <div className="tab-screen" hidden={cardIndex !== 0}>
             <RefSearch
               stopList={stopList}
               refStop={{ code: refStop.code, name: refStop.name, lat: refStop.lat, lon: refStop.lon, routes: refStop.routes, type: refStop.type }}
@@ -1998,9 +2025,14 @@ export function App() {
               serverSearching={serverSearching}
               showServerSearchButton={false}
             />
+          </div>
+          <div className="tab-screen" hidden={cardIndex !== 1}>
             <RouteSearch routes={routeList} selected={selectedRoute} onSelect={selectRoute} routesSource={routeListSource} />
+          </div>
+          <div className="tab-screen" hidden={cardIndex !== 2}>
             <CorridorPicker selected={selectedCorridorId} onSelect={selectCorridor} />
-            <section id="rencana" aria-label="Rencana perjalanan">
+          </div>
+            <section id="rencana" aria-label="Rencana perjalanan" hidden={cardIndex !== 3}>
               <h2>Rencana</h2>
               <PlanSlide
                 plans={plans}
@@ -2023,7 +2055,6 @@ export function App() {
                 serverSearching={serverSearching}
               />
             </section>
-          </SearchCarousel>
           {/* v1.2.20 — tombol lipatan filter HANYA panah (revisi Abdul
               20:32 WIB): ▾ = filter tersembunyi, ketuk untuk tampil;
               ▴ = filter tampil, ketuk untuk sembunyi.
@@ -2603,6 +2634,7 @@ export function App() {
           onDevClick={toggleDevMode}
         />
       </footer>
+      <TabBar index={cardIndex} onChange={setCardIndex} disabled={!!detailPlanId} />
     </div>
   );
 }
