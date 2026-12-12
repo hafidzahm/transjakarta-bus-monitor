@@ -175,7 +175,7 @@ describe("App smoke (mqtt + BE di-mock)", () => {
   it("v1.10.14 — mode Rute: Filter tetap di section panel (bukan di sheet); sheet tidak ada", async () => {
     render(<App />);
     expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Kartu Rute" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Rute" }));
     expect(document.querySelector(".halte-sheet")).toBeNull();
     // Tombol Filter panel tetap ada; membukanya menampilkan dropdown Arah mode rute.
     const toggle = screen.getByRole("button", { name: "Tampilkan filter" });
@@ -186,7 +186,7 @@ describe("App smoke (mqtt + BE di-mock)", () => {
   it("v1.3.0 — kartu Rute: geser ke Rute tanpa rute terpilih = daftar kosong + pesan pilih rute dulu", async () => {
     render(<App />);
     expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Kartu Rute" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Rute" }));
     expect(screen.getByText("Pilih rute dulu di kartu Rute di atas untuk melihat bus live rute tersebut.")).toBeInTheDocument();
     // Pilih rute 7B via Enter kode eksak di input Rute.
     const routeInput = screen.getByLabelText("Rute") as HTMLInputElement;
@@ -289,7 +289,7 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     unmount();
   });
 
-  it("v1.10.3 — Rencana slide ke-4 carousel: kartu hanya di slide 4, topik per mode (tanpa gabungan)", async () => {
+  it("v1.10.16 — Rencana tab ke-4: kartu hanya di tab Rencana, topik per mode (tanpa gabungan)", async () => {
     const { unmount } = render(<App />);
     expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
     const connectMock = (mqtt as any).connect;
@@ -299,12 +299,12 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     // supaya applyTopics benar-benar memanggil subscribe.
     client.connected = true;
     onHandler(client, "connect")();
-    const activeSlide = () => document.querySelector('.search-carousel-slide[aria-hidden="false"]') as HTMLElement;
+    const activeSlide = () => document.querySelector("#rencana") as HTMLElement;
     const subscribeCalls = () => (client.subscribe as any).mock.calls as unknown[][];
-    // Carousel 4 kartu (Halte/Rute/Koridor/Rencana); kartu Rencana
-    // TIDAK tampil di slide Halte (hanya di slide ke-4).
-    expect(document.querySelectorAll(".search-carousel-dot")).toHaveLength(4);
-    expect(activeSlide().textContent).not.toContain("Kerja — Mampang → Mega Kuningan");
+    // Tab bar 4 tab (Halte/Rute/Koridor/Rencana); kartu Rencana
+    // TIDAK tampil di tab Halte (hanya di tab ke-4).
+    expect(screen.getAllByRole("tab")).toHaveLength(4);
+    expect(activeSlide().hidden).toBe(true);
     // Topik mode Halte = topik patokan saja (tanpa rute rencana):
     // tunggu subscribe patokan (mock /api/topics mengembalikan 7B
     // untuk Mampang), lalu pastikan belum ada topik 6K (rute rencana
@@ -313,10 +313,10 @@ describe("App smoke (mqtt + BE di-mock)", () => {
       expect(subscribeCalls().some((c) => (c[0] as string[]).includes("/mobile_armada/+/7B/#"))).toBe(true);
     });
     expect(subscribeCalls().some((c) => (c[0] as string[]).includes("/mobile_armada/+/6K/#"))).toBe(false);
-    // Pindah ke slide Rencana (dot ke-4): kartu tampil + topik
+    // Pindah ke tab Rencana: kartu tampil + topik
     // berubah jadi rute semua rencana (termasuk 6K).
-    fireEvent.click(screen.getByRole("button", { name: "Kartu Rencana" }));
-    expect(activeSlide().textContent).toContain("Kerja — Mampang → Mega Kuningan");
+    fireEvent.click(screen.getByRole("tab", { name: "Rencana" }));
+    expect(activeSlide().hidden).toBe(false);
     await vi.waitFor(() => {
       expect(subscribeCalls().some((c) => (c[0] as string[]).includes("/mobile_armada/+/6K/#"))).toBe(true);
     });
@@ -357,7 +357,7 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     // Rencana DULU (dot ke-4), baru kirim pesan live — efek ganti
     // kartu mengosongkan store, jadi pesan yang dikirim sebelum pindah
     // akan terhapus.
-    fireEvent.click(screen.getByRole("button", { name: "Kartu Rencana" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Rencana" }));
     expect(document.querySelector("#bus-table")).toBeNull();
     const send = (bodyNo: string, route: string, etaByParent: Record<string, number>, nextStops: string) => {
       onHandler(client, "message")(
@@ -410,8 +410,8 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     expect(screen.getByText("Kuningan — transfer ke rute 6K")).toBeInTheDocument();
     expect(screen.getByText("Mega Kuningan")).toBeInTheDocument();
     expect(document.querySelector("#bus-table")).toBeNull();
-    expect(document.querySelectorAll(".search-carousel-dot")).toHaveLength(4);
-    expect(screen.getByRole("button", { name: "Kartu Rencana" })).toBeDisabled();
+    expect(screen.getAllByRole("tab")).toHaveLength(4);
+    expect(screen.getByRole("tab", { name: "Rencana" })).toBeDisabled();
     // Detail: 3 bus per leg (2/5/9 min) + jam tiba tujuan di hero card
     // ("tiba di … —" di sini karena pesan tes tanpa ETA ke halte tujuan leg).
     expect(within(rencana).getByText("5 min")).toBeInTheDocument();
@@ -435,8 +435,8 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     fireEvent.click(screen.getByRole("button", { name: "← Kembali" }));
     expect(screen.getByText("Kerja — Mampang → Mega Kuningan")).toBeInTheDocument();
     expect(document.querySelector("#bus-table")).toBeNull();
-    expect(screen.getByRole("button", { name: "Kartu Rencana" })).not.toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Kartu Halte" }));
+    expect(screen.getByRole("tab", { name: "Rencana" })).not.toBeDisabled();
+    fireEvent.click(screen.getByRole("tab", { name: "Halte" }));
     expect(document.querySelector("#bus-table")).not.toBeNull();
     unmount();
   });
@@ -445,7 +445,7 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     const { unmount } = render(<App />);
     expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
     // Pindah ke slide Rencana.
-    fireEvent.click(screen.getByRole("button", { name: "Kartu Rencana" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Rencana" }));
     expect(screen.getByText("Kerja — Mampang → Mega Kuningan")).toBeInTheDocument();
     // Buka Detail Rencana (ketuk kartu) -> back HP -> kembali ke daftar kartu.
     // (Judul rencana ada di Detail juga sebagai h3, jadi tunggu teks
@@ -510,7 +510,7 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     // v1.10.3 — Rencana adalah slide carousel ke-4: pindah ke slide
     // Rencana dulu; rencana tersimpan tampil sebagai kartu (tanpa
     // dropdown aktif).
-    fireEvent.click(screen.getByRole("button", { name: "Kartu Rencana" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Rencana" }));
     expect(screen.getByText("Pulang")).toBeInTheDocument();
     expect(screen.queryByText("Mulai di Halte Mega Kuningan")).toBeNull();
     expect(screen.queryByText("Turun di Mampang Prapatan")).toBeNull();

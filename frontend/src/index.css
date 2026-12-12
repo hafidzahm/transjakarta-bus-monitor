@@ -189,6 +189,7 @@ body {
    carousel): 4 tab ikon+label, aktif pill hijau. Tinggi 64 px +
    safe-area; konten aplikasi diberi padding-bottom setinggi tab bar
    lewat .app-with-tab-bar supaya footer tidak tertutup. */
+[hidden] { display: none !important; }
 .app-with-tab-bar { padding-bottom: calc(var(--space-md) + 64px + env(safe-area-inset-bottom)); }
 .tab-bar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
