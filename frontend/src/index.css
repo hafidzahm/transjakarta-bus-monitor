@@ -185,6 +185,33 @@ body {
 .search-carousel-dots { display: flex; gap: 8px; }
 .search-carousel-dot { background: none; border: 0; color: var(--color-neutral-700); font-size: 14px; min-width: 32px; min-height: 44px; cursor: pointer; }
 .search-carousel-dot-sel { color: var(--color-neutral-900); }
+/* v1.10.16 (issue #58) — tab bar bawah tetap (menggantikan titik
+   carousel): 4 tab ikon+label, aktif pill hijau. Tinggi 64 px +
+   safe-area; konten aplikasi diberi padding-bottom setinggi tab bar
+   lewat .app-with-tab-bar supaya footer tidak tertutup. */
+.app-with-tab-bar { padding-bottom: calc(var(--space-md) + 64px + env(safe-area-inset-bottom)); }
+.tab-bar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+  display: flex; height: calc(64px + env(safe-area-inset-bottom));
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--color-neutral-100);
+  border-top: 1px solid var(--color-neutral-200);
+  box-shadow: var(--elevation-2);
+}
+.tab-bar-tab {
+  flex: 1 1 0; min-width: 0; min-height: 64px;
+  display: flex; align-items: center; justify-content: center;
+  background: none; border: 0; cursor: pointer; padding: 6px 4px;
+  color: var(--color-neutral-700); font: inherit;
+}
+.tab-bar-tab:disabled { cursor: default; opacity: 0.55; }
+.tab-bar-pill {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 4px 14px; border-radius: 999px;
+}
+.tab-bar-label { font-size: var(--font-size-xs); font-weight: 600; line-height: 1.2; }
+.tab-bar-tab-sel { color: var(--color-live); }
+.tab-bar-tab-sel .tab-bar-pill { background: var(--color-live-soft); }
 .ref-combo { position: relative; }
 .ref-combo label, .filter-block label { display: block; font-weight: 600; margin-bottom: 4px; }
 .ref-row { display: flex; gap: var(--space-xs); align-items: stretch; }
