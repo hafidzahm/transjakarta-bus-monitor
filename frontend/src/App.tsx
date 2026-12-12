@@ -42,7 +42,6 @@ import {
   HALTE_SHEET_LIST_HEIGHT_PX,
   clampHalteSheetDragHeight,
   halteSheetMapHeightPx,
-  halteSheetSubtitle,
   snapHalteSheetHeight,
   type HalteSheetPos,
 } from "./lib/halteSheet";
@@ -2350,8 +2349,8 @@ export function App() {
                     <span className="halte-sheet-handle-grip" aria-hidden="true" />
                   </button>
                   {connInfoBox}
-                  <p className="halte-sheet-title">Bus Menuju {refStop.name}</p>
-                  <p className="halte-sheet-subtitle small">{halteSheetSubtitle(rows, now, connected)}</p>
+                  {/* v1.10.16 (issue #58) — judul + subjudul sheet dihapus;
+                      sheet mulai dari handle lalu baris chip rute. */}
                   {/* v1.10.14 (issue #54, D8) — baris chip rute di dalam
                       sheet, selalu terlihat (bukan di balik Filter):
                       "Semua" + satu chip per rute patokan (seed +

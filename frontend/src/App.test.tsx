@@ -140,7 +140,7 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     expect(localStorage.getItem("tjFiltersOpen")).toBe("0");
   });
 
-  it("v1.10.14 — subjudul sheet hitungan/kesegaran + klik chip rute menyaring daftar", async () => {
+  it("v1.10.16 — tanpa judul/subjudul sheet + klik chip rute menyaring daftar", async () => {
     const { unmount } = render(<App />);
     expect(await screen.findByText("Monitor Bus TJ — Live")).toBeInTheDocument();
     const connectMock = (mqtt as any).connect;
@@ -163,8 +163,11 @@ describe("App smoke (mqtt + BE di-mock)", () => {
       ),
     );
     expect(await screen.findByText("7 min", {}, { timeout: 5000 })).toBeInTheDocument();
-    // Subjudul: 1 bus, umur data segar.
-    expect(screen.getByText(/1 bus · diperbarui \d+ detik lalu/)).toBeInTheDocument();
+    // Judul + subjudul sheet dihapus (v1.10.16).
+    expect(screen.queryByText(/Bus Menuju/)).toBeNull();
+    expect(screen.queryByText(/bus · diperbarui/)).toBeNull();
+    expect(document.querySelector(".halte-sheet-title")).toBeNull();
+    expect(document.querySelector(".halte-sheet-subtitle")).toBeNull();
     // Chip 7B di baris chip sheet; klik -> terpilih (chip-sel).
     const chip7B = screen.getByRole("button", { name: "Filter rute 7B" });
     fireEvent.click(chip7B);
@@ -545,10 +548,10 @@ describe("App smoke (mqtt + BE di-mock)", () => {
     onHandler(client, "connect")();
     await vi.waitFor(() => expect(statusRow.textContent).toContain("Live"));
     expect(nameRow.querySelector("h2")?.textContent).toBe("Mampang Prapatan");
-    // Sheet: handle + judul (bukan h2) + peta tetap dirender.
+    // Sheet: handle + baris chip (tanpa judul/subjudul) + peta tetap dirender.
     expect(document.querySelector(".halte-sheet")).not.toBeNull();
     expect(screen.getByRole("button", { name: "Perbesar daftar" })).toBeInTheDocument();
-    expect(screen.getByText("Bus Menuju Mampang Prapatan")).toBeInTheDocument();
+    expect(screen.queryByText("Bus Menuju Mampang Prapatan")).toBeNull();
     expect(document.querySelector("section#bus-table .live-map-wrap")).not.toBeNull();
     // Baris judul lama tidak ada lagi di mode Halte.
     expect(document.querySelector("section#bus-table .bus-heading-row")).toBeNull();

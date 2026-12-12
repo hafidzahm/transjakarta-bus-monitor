@@ -24,17 +24,4 @@ export function snapHalteSheetHeight(heightPx: number, viewportHeight: number): 
   return heightPx >= mid ? "map" : "list";
 }
 
-// Subjudul sheet (D7): hitungan bus + kesegaran yang jujur.
-// N = rows.length (bus yang lolos filter saat ini); X = umur pesan
-// terbaru dalam detik (dibulatkan ke bawah).
-export function halteSheetSubtitle(rows: Array<{ tsMs: number }>, now: number, connected: boolean): string {
-  const maxTs = rows.length ? Math.max(...rows.map((r) => r.tsMs || 0)) : 0;
-  const ageSec = maxTs ? Math.max(0, Math.floor((now - maxTs) / 1000)) : 0;
-  if (!connected) {
-    if (rows.length === 0) return "Tidak tersambung — belum ada data";
-    return `Tidak tersambung — data terakhir ${ageSec} detik lalu`;
-  }
-  if (rows.length === 0) return "Belum ada bus live";
-  return `${rows.length} bus · diperbarui ${ageSec} detik lalu`;
-}
 
